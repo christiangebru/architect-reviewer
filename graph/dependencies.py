@@ -25,8 +25,18 @@ def get_imports(file_path):
         return []
 
 
-def get_layer(file_path):
+def get_layer(file_path, rules=None):
     parts = file_path.split(os.sep)
+    layer_aliases = {}
+
+    if rules:
+        layer_aliases = rules.get("layer_aliases", {})
+
+    if layer_aliases:
+        normalized_parts = {part.lower().replace("-", "_") for part in parts}
+        for layer, aliases in layer_aliases.items():
+            if normalized_parts & set(aliases):
+                return layer
 
     for p in parts:
         if p in ["routes", "services", "models"]:
@@ -52,12 +62,12 @@ def collect_python_files(project_root):
     return files
 
 
-def build_dependency_graph(project_root):
+def build_dependency_graph(project_root, rules=None):
     dependency_graph = {}
 
     for file_path, rel_path in collect_python_files(project_root):
         dependency_graph[rel_path] = {
-            "layer": get_layer(rel_path),
+            "layer": get_layer(rel_path, rules=rules),
             "imports": get_imports(file_path)
         }
 

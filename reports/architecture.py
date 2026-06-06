@@ -44,7 +44,7 @@ def build_executive_summary(score, issues, cycles, indirect_dependencies, hotspo
     }
 
 
-def build_prioritized_refactor_plan(issues, cycles, hotspot_files):
+def build_prioritized_refactor_plan(issues, cycles, hotspot_files, architecture_type=None):
     plan = []
     if cycles:
         plan.append({
@@ -59,8 +59,8 @@ def build_prioritized_refactor_plan(issues, cycles, hotspot_files):
         plan.append({
             "priority": len(plan) + 1,
             "title": "Restore layer boundaries",
-            "reason": "Critical and high severity imports violate the intended route -> service -> model dependency direction.",
-            "action": "Move orchestration to services, keep routes thin, and keep models free of application-layer imports.",
+            "reason": f"Critical and high severity imports violate the intended dependency direction for {architecture_type or 'the detected architecture'}.",
+            "action": "Move behavior behind the allowed layer boundary and keep lower-level modules free of higher-level application imports.",
             "affected_items": critical_or_high[:10]
         })
     if hotspot_files:
@@ -83,8 +83,9 @@ def build_prioritized_refactor_plan(issues, cycles, hotspot_files):
     return plan
 
 
-def build_risk_breakdown_by_layer(issues, dependency_graph):
-    layers = sorted(set(RULES.get("layer_rules", {}).keys()) | {"root"})
+def build_risk_breakdown_by_layer(issues, dependency_graph, rules=None):
+    active_rules = rules or RULES
+    layers = sorted(set(active_rules.get("layer_rules", {}).keys()) | {"root"})
     breakdown = {}
     for layer in layers:
         layer_files = [file for file, data in dependency_graph.items() if data["layer"] == layer]
@@ -120,6 +121,9 @@ def build_architecture_report(analysis):
     issues = analysis["issues"]
     return {
         "overall_architecture_rating": analysis["score"],
+        "architecture_type": analysis.get("architecture_type"),
+        "architecture_confidence": analysis.get("architecture_confidence"),
+        "low_confidence": analysis.get("low_confidence", False),
         "executive_summary": build_executive_summary(
             analysis["score"],
             issues,
@@ -130,11 +134,13 @@ def build_architecture_report(analysis):
         "prioritized_refactor_plan": build_prioritized_refactor_plan(
             issues,
             analysis["cycles"],
-            analysis["hotspot_files"]
+            analysis["hotspot_files"],
+            analysis.get("architecture_type")
         ),
         "risk_breakdown_by_layer": build_risk_breakdown_by_layer(
             issues,
-            analysis["dependency_graph"]
+            analysis["dependency_graph"],
+            analysis.get("architecture_rules")
         ),
         "top_10_issues": prioritize_issues(issues)[:10],
         "architecture_risk_model": analysis["risk_scores"],

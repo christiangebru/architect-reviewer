@@ -4,6 +4,13 @@ import os
 import sys
 
 from analyzers.architecture import analyze_project_architecture
+from core.git_intelligence import (
+    blame_architecture_file,
+    build_architecture_timeline,
+    build_evolution_report,
+    detect_architecture_drift,
+    extract_git_snapshots,
+)
 from core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
 from reports.architecture import build_architecture_report
 
@@ -26,6 +33,10 @@ def print_issue(issue):
 def print_analysis(analysis):
     print_header("Architecture Analysis")
     print(f"Project: {analysis['project_root']}")
+    print(f"Architecture Type: {analysis.get('architecture_type', 'unknown')}")
+    print(f"Confidence: {analysis.get('architecture_confidence', 0):.2f}")
+    if analysis.get("low_confidence"):
+        print(f"Confidence Status: low confidence (-{analysis.get('confidence_penalty', 0)} score penalty)")
     print(f"Score: {analysis['score']}/100")
     print(
         "Issues: "
@@ -143,6 +154,91 @@ def print_comparison(comparison):
             print(f"  Action: {item['action']}")
 
 
+def short_commit(commit_hash):
+    if not commit_hash:
+        return "unknown"
+    return commit_hash[:12]
+
+
+def score_bar(score, width=30):
+    filled = max(0, min(width, int(round((score / 100) * width))))
+    return "#" * filled + "-" * (width - filled)
+
+
+def print_git_drift(drift, evolution_report, snapshot_count):
+    print_header("Git Architecture Drift")
+    print(f"Commits analyzed: {snapshot_count}")
+    print(f"Overall health score: {evolution_report['overall_system_health_score']}/100")
+
+    best = evolution_report.get("best_architecture_state")
+    worst = evolution_report.get("worst_architecture_state")
+    regression = evolution_report.get("biggest_regression_commit")
+
+    if best:
+        print(f"Best state: {short_commit(best['commit'])} ({best['architecture_score']}/100)")
+    if worst:
+        print(f"Worst state: {short_commit(worst['commit'])} ({worst['architecture_score']}/100)")
+    if regression:
+        print(f"Biggest regression: {short_commit(regression['commit'])} ({regression['score_delta']:+})")
+
+    drift_points = drift.get("drift_points", [])
+    if not drift_points:
+        print("\nNo architecture drift points detected.")
+        return
+
+    print("\nDrift points:")
+    for point in drift_points:
+        print(f"- [{point['severity']}] {short_commit(point['commit'])} ({point.get('score_delta', 0):+})")
+        print(f"  {point['reason']}")
+
+
+def print_history(timeline_report):
+    print_header("Architecture History")
+    print(f"Trend: {timeline_report['trend']}")
+    print(f"Volatility: {timeline_report['volatility_score']}/100")
+    print(f"Structural stability: {timeline_report['structural_stability_metric']}/100")
+
+    timeline = timeline_report.get("timeline", [])
+    if not timeline:
+        print("\nNo committed architecture snapshots found.")
+        return
+
+    print("\nScore trend:")
+    for item in timeline:
+        score = item["architecture_score"]
+        print(
+            f"{short_commit(item['commit'])} "
+            f"{score:>3}/100 "
+            f"{score_bar(score)} "
+            f"{item.get('architecture_type') or 'unknown'}"
+        )
+
+    if timeline_report.get("regression_points"):
+        print("\nRegressions:")
+        for item in timeline_report["regression_points"]:
+            print(f"- {short_commit(item['commit'])}: {item['score_delta']:+} -> {item['architecture_score']}/100")
+
+    if timeline_report.get("improvement_points"):
+        print("\nImprovements:")
+        for item in timeline_report["improvement_points"]:
+            print(f"- {short_commit(item['commit'])}: {item['score_delta']:+} -> {item['architecture_score']}/100")
+
+
+def print_architecture_blame(result):
+    print_header("Architecture Blame")
+    print(f"File: {result['file']}")
+
+    commits = result.get("degrading_commits", [])
+    if not commits:
+        print("No commits were found that degraded this file/module.")
+        return
+
+    for item in commits:
+        print(f"- {short_commit(item['commit'])} ({item['score_delta']:+})")
+        for reason in item.get("reasons", []):
+            print(f"  {reason}")
+
+
 def command_analyze(args):
     analysis = analyze_project_architecture(args.path)
     print_analysis(analysis)
@@ -164,6 +260,27 @@ def command_compare(args):
     return 0
 
 
+def command_git_drift(args):
+    snapshots = extract_git_snapshots(args.path)
+    drift = detect_architecture_drift(snapshots)
+    evolution_report = build_evolution_report(snapshots)
+    print_git_drift(drift, evolution_report, len(snapshots))
+    return 0
+
+
+def command_history(args):
+    snapshots = extract_git_snapshots(args.path)
+    timeline = build_architecture_timeline(snapshots)
+    print_history(timeline)
+    return 0
+
+
+def command_blame_architecture(args):
+    result = blame_architecture_file(args.file)
+    print_architecture_blame(result)
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="architect", description="Architect Drift Reviewer CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -180,6 +297,18 @@ def build_parser():
     compare_parser.add_argument("path")
     compare_parser.add_argument("path2")
     compare_parser.set_defaults(func=command_compare)
+
+    git_drift_parser = subparsers.add_parser("git-drift", help="Analyze architecture drift across git history")
+    git_drift_parser.add_argument("path")
+    git_drift_parser.set_defaults(func=command_git_drift)
+
+    history_parser = subparsers.add_parser("history", help="Show architecture score timeline across git history")
+    history_parser.add_argument("path")
+    history_parser.set_defaults(func=command_history)
+
+    blame_parser = subparsers.add_parser("blame-architecture", help="Show commits that degraded a file/module")
+    blame_parser.add_argument("file")
+    blame_parser.set_defaults(func=command_blame_architecture)
 
     return parser
 
