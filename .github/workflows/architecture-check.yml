@@ -1,0 +1,29 @@
+name: Architecture Check
+
+on:
+  pull_request:
+
+jobs:
+  architecture-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run architecture PR check
+        run: |
+          set +e
+          python cli.py pr-check origin/main HEAD
+          status=$?
+          if [ "$status" -eq 2 ]; then
+            exit 2
+          fi
+          exit 0

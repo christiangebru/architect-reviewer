@@ -2,8 +2,12 @@ from collections import defaultdict
 
 from rules import RULES
 from core.config import SEVERITY_WEIGHTS
+from core.rules_shared import (
+    SEVERITY_ORDER,
+    layer_violation_weight,
+)
 from graph.dependencies import dependency_graph_edges, get_layer
-from analyzers.architecture import count_severities, layer_violation_weight
+from analyzers.architecture import count_severities
 
 
 def get_rating_label(score):
@@ -113,8 +117,7 @@ def build_risk_breakdown_by_layer(issues, dependency_graph, rules=None):
 
 
 def prioritize_issues(issues):
-    severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-    return sorted(issues, key=lambda issue: (severity_order.get(issue["severity"], 4), issue["file"], issue["imported"]))
+    return sorted(issues, key=lambda issue: (SEVERITY_ORDER.get(issue["severity"], 4), issue["file"], issue["imported"]))
 
 
 def build_architecture_report(analysis):
@@ -162,28 +165,6 @@ def compare_dependency_graphs(before_graph, after_graph):
         "imports_added": [{"file": file, "imported": imported} for file, imported in sorted(after_edges - before_edges)],
         "imports_removed": [{"file": file, "imported": imported} for file, imported in sorted(before_edges - after_edges)]
     }
-
-
-def hotspot_growth_score(dependency_growth_per_file):
-    score = 0
-    for growth in dependency_growth_per_file:
-        inbound_delta = growth.get("inbound_dependency_delta", 0)
-        if inbound_delta > 0:
-            score += min(20, inbound_delta * 5)
-    return score
-
-
-def calculate_structural_drift_score(added_edges, removed_edges, new_cycles, resolved_cycles, new_issues, fixed_issues, dependency_growth_per_file):
-    raw_score = (
-        min(12, len(added_edges) * 2)
-        + min(70, len(new_cycles) * 35)
-        + min(45, sum(layer_violation_weight(issue) for issue in new_issues))
-        + min(35, hotspot_growth_score(dependency_growth_per_file))
-        - min(10, len(removed_edges) * 2)
-        - min(50, len(resolved_cycles) * 25)
-        - min(30, sum(layer_violation_weight(issue) for issue in fixed_issues) // 2)
-    )
-    return max(0, min(100, raw_score))
 
 
 def calculate_change_impact_scores(added_edges, new_cycles, dependency_growth_per_file, new_issues, fixed_issues, after_graph):

@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 
 from analyzers.architecture import analyze_project_architecture
+from core.rules_shared import classify_architecture_change
 from core.snapshots import compare_snapshot_data, snapshot_from_analysis
 
 
@@ -18,7 +19,7 @@ def run_git(project_path, args):
 
 
 def get_repo_root(project_path):
-    return run_git(project_path, ["rev-parse", "--show-toplevel"])
+    return os.path.realpath(run_git(project_path, ["rev-parse", "--show-toplevel"]))
 
 
 def get_commit_history(project_path):
@@ -55,7 +56,7 @@ def create_git_snapshot(commit, analysis):
 
 
 def extract_git_snapshots(project_path):
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(os.path.abspath(project_path))
     repo_root = get_repo_root(project_path)
     relative_project_path = os.path.relpath(project_path, repo_root)
     if relative_project_path == ".":
@@ -173,16 +174,6 @@ def build_architecture_timeline(git_snapshots):
     }
 
 
-def severity_for_regression(score_delta, new_cycles, coupling_growth):
-    if new_cycles or score_delta <= -25:
-        return "critical"
-    if score_delta <= -15 or coupling_growth >= 8:
-        return "high"
-    if score_delta <= -5 or coupling_growth >= 4:
-        return "medium"
-    return "low"
-
-
 def compare_git_snapshots(before, after):
     before_data = dict(before)
     after_data = dict(after)
@@ -203,6 +194,12 @@ def detect_architecture_drift(git_snapshots):
         new_cycles = comparison.get("new_cycles", [])
         coupling_growth = len(comparison.get("added_dependencies", [])) - len(comparison.get("removed_dependencies", []))
         new_issues = comparison.get("new_issues_introduced", [])
+        fixed_issues = comparison.get("issues_fixed", [])
+        layer_violation_delta = len(new_issues) - len(fixed_issues)
+        hotspot_growth = sum(
+            max(0, growth.get("inbound_dependency_delta", 0))
+            for growth in comparison.get("dependency_growth_per_file", [])
+        )
         reasons = []
 
         if score_delta < 0:
@@ -215,11 +212,14 @@ def detect_architecture_drift(git_snapshots):
         if new_cycles:
             reasons.append(f"{len(new_cycles)} new cycle(s) introduced")
 
-        if coupling_growth >= 3:
+        if coupling_growth >= 4:
             reasons.append(f"coupling increased by {coupling_growth} dependency edge(s)")
 
         if new_issues:
             reasons.append(f"{len(new_issues)} new architecture issue(s) introduced")
+
+        if hotspot_growth >= 3:
+            reasons.append(f"hotspot inbound dependency pressure increased by {hotspot_growth}")
 
         if not reasons:
             continue
@@ -228,7 +228,13 @@ def detect_architecture_drift(git_snapshots):
             "commit": after.get("commit_hash"),
             "timestamp": after.get("timestamp"),
             "reason": "; ".join(reasons),
-            "severity": severity_for_regression(score_delta, new_cycles, coupling_growth),
+            "severity": classify_architecture_change(
+                score_delta=score_delta,
+                new_cycle_count=len(new_cycles),
+                coupling_growth=coupling_growth,
+                layer_violation_delta=layer_violation_delta,
+                hotspot_growth=hotspot_growth,
+            ),
             "score_delta": score_delta,
         })
 
@@ -331,7 +337,7 @@ def change_mentions_file(comparison, file_path):
 
 
 def blame_architecture_file(file_path):
-    absolute_file = os.path.abspath(file_path)
+    absolute_file = os.path.realpath(os.path.abspath(file_path))
     if os.path.isdir(absolute_file):
         search_root = absolute_file
     elif os.path.isdir(os.path.dirname(absolute_file)):

@@ -11,6 +11,11 @@ from core.git_intelligence import (
     detect_architecture_drift,
     extract_git_snapshots,
 )
+from core.pr_intelligence import (
+    analyze_pr_diff,
+    detect_pr_architecture_regression,
+    generate_pr_architecture_summary,
+)
 from core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
 from reports.architecture import build_architecture_report
 
@@ -37,7 +42,7 @@ def print_analysis(analysis):
     print(f"Confidence: {analysis.get('architecture_confidence', 0):.2f}")
     if analysis.get("low_confidence"):
         print(f"Confidence Status: low confidence (-{analysis.get('confidence_penalty', 0)} score penalty)")
-    print(f"Score: {analysis['score']}/100")
+    print(f"Architecture score: {analysis['score']}/100")
     print(
         "Issues: "
         f"{len(analysis['issues'])} "
@@ -122,7 +127,7 @@ def print_comparison(comparison):
     print_header("Architecture Comparison")
     print(f"From: {comparison.get('file1')}")
     print(f"To: {comparison.get('file2')}")
-    print(f"Score: {comparison['previous_score']} -> {comparison['current_score']} ({comparison['score_difference']:+})")
+    print(f"Architecture score: {comparison['previous_score']} -> {comparison['current_score']} ({comparison['score_difference']:+})")
     print(f"Structural drift score: {comparison['structural_drift_score']}/100")
 
     narrative = comparison.get("architecture_narrative", {})
@@ -239,6 +244,43 @@ def print_architecture_blame(result):
             print(f"  {reason}")
 
 
+def print_pr_check(pr_analysis, regression, summary):
+    print_header("PR Architecture Check")
+    print(f"Base: {pr_analysis['base_branch']}")
+    print(f"Head: {pr_analysis['head_branch']}")
+    print(f"Changed project files: {len(pr_analysis['changed_project_files'])}")
+    print(
+        f"Architecture score: {pr_analysis['baseline_score']} -> {pr_analysis['pr_score']} "
+        f"({pr_analysis['score_delta']:+})"
+    )
+    print(f"Risk level: {pr_analysis['risk_level']}")
+    print(f"Recommendation: {pr_analysis['recommendation']}")
+    print(f"Verdict: {summary['merge_safety_verdict']}")
+
+    if regression["reasons"]:
+        print("\nRegression reasons:")
+        for reason in regression["reasons"]:
+            print(f"- {reason}")
+
+    print("\nDiff impact:")
+    print(f"- New cycles: {len(pr_analysis['new_cycles'])}")
+    print(f"- Resolved cycles: {len(pr_analysis['resolved_cycles'])}")
+    print(f"- New layer violations: {len(pr_analysis['new_layer_violations'])}")
+    print(f"- Removed violations: {len(pr_analysis['removed_violations'])}")
+    print(f"- Added dependencies: {len(pr_analysis['added_dependencies'])}")
+    print(f"- Removed dependencies: {len(pr_analysis['removed_dependencies'])}")
+
+    if summary["files_responsible_for_risk"]:
+        print("\nRisk files:")
+        for file in summary["files_responsible_for_risk"]:
+            print(f"- {file}")
+
+    if summary["suggested_fixes"]:
+        print("\nSuggested fixes:")
+        for fix in summary["suggested_fixes"]:
+            print(f"- {fix}")
+
+
 def command_analyze(args):
     analysis = analyze_project_architecture(args.path)
     print_analysis(analysis)
@@ -281,6 +323,19 @@ def command_blame_architecture(args):
     return 0
 
 
+def command_pr_check(args):
+    pr_analysis = analyze_pr_diff(args.base_branch, args.head_branch, args.path)
+    regression = detect_pr_architecture_regression(pr_analysis)
+    summary = generate_pr_architecture_summary(pr_analysis)
+    print_pr_check(pr_analysis, regression, summary)
+
+    if pr_analysis["recommendation"] == "block":
+        return 2
+    if pr_analysis["recommendation"] == "warn":
+        return 1
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="architect", description="Architect Drift Reviewer CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -309,6 +364,16 @@ def build_parser():
     blame_parser = subparsers.add_parser("blame-architecture", help="Show commits that degraded a file/module")
     blame_parser.add_argument("file")
     blame_parser.set_defaults(func=command_blame_architecture)
+
+    pr_check_parser = subparsers.add_parser("pr-check", help="Run CI architecture gate for a pull request diff")
+    pr_check_parser.add_argument("base_branch")
+    pr_check_parser.add_argument("head_branch")
+    pr_check_parser.add_argument(
+        "--path",
+        default=".",
+        help="Project path inside the git repository to analyze (default: current directory)",
+    )
+    pr_check_parser.set_defaults(func=command_pr_check)
 
     return parser
 

@@ -3,6 +3,7 @@ from collections import defaultdict
 from rules import RULES
 from core.adaptive import detect_project_architecture_type, generate_rules_from_architecture
 from core.config import PROJECT_ROOT, SEVERITY_WEIGHTS
+from core.rules_shared import layer_violation_weight
 from graph.dependencies import (
     build_dependency_graph,
     build_graph,
@@ -234,17 +235,6 @@ def analyze_project_architecture(project_root=PROJECT_ROOT):
         "legacy_score": calculate_architecture_score(issues, cycles, indirect_dependencies),
         "severity_counts": severity_counts
     }
-
-
-def layer_violation_weight(issue):
-    severity = issue.get("severity", "low")
-    if severity == "critical":
-        return 18
-    if severity == "high":
-        return 14
-    if severity == "medium":
-        return 9
-    return 4
 
 
 def format_dependency_edges(edges):

@@ -3,12 +3,12 @@ import os
 from datetime import datetime
 
 from core.config import SNAPSHOT_DIR
+from core.rules_shared import calculate_structural_drift_score
 from analyzers.architecture import calculate_dependency_growth_per_file
 from graph.dependencies import dependency_graph_edges
 from reports.architecture import (
     build_architecture_narrative,
     calculate_change_impact_scores,
-    calculate_structural_drift_score,
     compare_dependency_graphs,
     generate_refactor_plan,
     identify_primary_cause_files,
