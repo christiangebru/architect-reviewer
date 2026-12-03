@@ -13,7 +13,7 @@ from core.config import (
 )
 from core.incremental import hash_source_file
 from graph.dependencies import shortest_cycle_through
-from core.layers import GENERIC_CLUSTER_NAMES, PERSISTENCE_IMPORTS, role_from_filename, role_for_token
+from core.layers import GENERIC_CLUSTER_NAMES, persistence_import_hits, role_from_filename, role_for_token
 
 
 def architecture_type_from_baseline(baseline):
@@ -78,15 +78,7 @@ def evidence_lines(items):
 
 
 def _persistence_imports(record):
-    hits = []
-    for detail in record.get("import_details") or []:
-        module = (detail.get("module") or "").strip()
-        if not module:
-            continue
-        root = module.split("/")[0].split(".")[0]
-        if module in PERSISTENCE_IMPORTS or root in PERSISTENCE_IMPORTS or module.startswith("django.db"):
-            hits.append(detail)
-    return hits
+    return persistence_import_hits(record)
 
 
 def _file_hash(project_root, rel_path):

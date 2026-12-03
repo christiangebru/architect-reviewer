@@ -1,6 +1,6 @@
 from collections import defaultdict
 
-from core.layers import PERSISTENCE_IMPORTS
+from core.layers import persistence_import_hits
 
 
 def generate_findings(
@@ -398,15 +398,7 @@ def _business_logic_findings(dependency_graph, inferred, analyzed):
 
 
 def _db_imports(record):
-    hits = []
-    for detail in record.get("import_details") or []:
-        module = (detail.get("module") or "").strip()
-        if not module:
-            continue
-        root = module.split("/")[0].split(".")[0]
-        if module in PERSISTENCE_IMPORTS or root in PERSISTENCE_IMPORTS or module.startswith("django.db"):
-            hits.append(detail)
-    return hits
+    return persistence_import_hits(record)
 
 
 def _fix_for(issue_type, source_role, target_role):

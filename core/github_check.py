@@ -3,6 +3,28 @@ import os
 from core.pr_review import BASELINE_INVALID, BASELINE_REQUIRED, DRIFT, ERROR, PASS
 
 
+def _accepted_lines(result):
+    accepted = result.get("accepted_drift") or []
+    lines = []
+    if result.get("accepted_file_changed"):
+        lines.extend([
+            "",
+            "> **Note:** this pull request changes `.architect/accepted.json`. "
+            "Review the accepted exceptions below.",
+        ])
+    if not accepted:
+        return lines
+    lines.extend(["", "## Accepted exceptions ({0})".format(len(accepted)), ""])
+    for item in accepted:
+        rule = item.get("accepted_by") or {}
+        lines.append("- `{0}` ({1}): {2}".format(
+            item.get("changed") or item.get("file") or "",
+            item.get("issue_type") or "drift",
+            rule.get("reason") or "",
+        ))
+    return lines
+
+
 def format_github_check(result):
     status = result.get("status") or ERROR
     drift = result.get("drift") or []
@@ -17,6 +39,7 @@ def format_github_check(result):
             "",
             "Established architecture: `{0}`".format(established),
         ])
+        lines.extend(_accepted_lines(result))
         return "\n".join(lines).strip() + "\n"
 
     if status == BASELINE_REQUIRED:
@@ -83,6 +106,10 @@ def format_github_check(result):
             lines.append("")
             lines.append("**Files:** {0}".format(", ".join("`{0}`".format(name) for name in affected[:8])))
         lines.append("")
+    lines.append(
+        "To accept an intentional crossing, add an entry with a reason to `.architect/accepted.json`."
+    )
+    lines.extend(_accepted_lines(result))
     return "\n".join(lines).strip() + "\n"
 
 

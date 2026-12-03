@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from analyzers.architecture import analyze_project_architecture
+from core.accepted import accepted_rel_path, apply_accepted, load_accepted
 from core.baseline import (
     compare_to_baseline,
     default_baseline_path,
@@ -328,12 +329,35 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
 
     raw_drift = comparison.get("drift") or []
     drift = filter_pr_drift(raw_drift, changed)
+    accepted_file = project_prefix + accepted_rel_path()
+    accepted_file_changed = accepted_file in changed
+    try:
+        accepted_rules = load_accepted(project_path)
+    except ValueError as exc:
+        return {
+            "status": ERROR,
+            "title": "Architect Drift Review",
+            "summary": "Accepted exceptions file is invalid: {0}".format(exc),
+            "drift": drift,
+            "changed_files": changed,
+            "error": "accepted_invalid",
+            "base_ref": base_ref,
+            "head_ref": head_ref,
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+            "working_tree_dirty": dirty,
+        }
+    drift, accepted_drift = apply_accepted(drift, accepted_rules)
     if drift:
         status = DRIFT
         summary = "{0} new architectural drift finding(s) versus the accepted baseline.".format(len(drift))
     else:
         status = PASS
         summary = "No new architectural drift detected."
+        if accepted_drift:
+            summary = "No new architectural drift detected; {0} finding(s) accepted in {1}.".format(
+                len(accepted_drift), accepted_rel_path()
+            )
 
     return {
         "status": status,
@@ -341,6 +365,9 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         "summary": summary,
         "drift": drift,
         "raw_drift_count": len(raw_drift),
+        "accepted_drift": accepted_drift,
+        "accepted_rules": len(accepted_rules),
+        "accepted_file_changed": accepted_file_changed,
         "changed_files": changed,
         "baseline_source": baseline_source,
         "baseline_location": baseline_location,

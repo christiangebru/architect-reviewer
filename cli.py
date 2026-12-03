@@ -4,6 +4,7 @@ import os
 import sys
 
 from analyzers.architecture import analyze_project_architecture
+from core.accepted import apply_accepted, load_accepted
 from core.baseline import (
     compare_to_baseline,
     load_architecture_baseline,
@@ -149,6 +150,15 @@ def print_review(comparison):
     incremental = comparison.get("incremental") or {}
     if incremental:
         print_incremental(incremental)
+    accepted = comparison.get("accepted_drift") or []
+    if accepted:
+        print("\nAccepted exceptions ({0}):".format(len(accepted)))
+        for item in accepted:
+            print("- {0} ({1}): {2}".format(
+                item.get("changed") or item.get("file"),
+                item.get("issue_type"),
+                (item.get("accepted_by") or {}).get("reason") or "",
+            ))
     drift = comparison.get("drift") or []
     if not drift:
         print("\nNo architectural drift findings.")
@@ -156,6 +166,7 @@ def print_review(comparison):
     print("\nDrift findings:")
     for item in drift:
         print_issue(item)
+    print("\nTo accept an intentional crossing, add an entry with a reason to .architect/accepted.json.")
 
 
 def print_incremental(incremental):
@@ -656,6 +667,12 @@ def command_review(args):
         print("Error: could not load baseline {0}: {1}".format(baseline_path, exc), file=sys.stderr)
         return 1
     comparison = compare_to_baseline(baseline, analysis)
+    try:
+        accepted_rules = load_accepted(args.path)
+    except ValueError as exc:
+        print("Error: {0}".format(exc), file=sys.stderr)
+        return 1
+    comparison["drift"], comparison["accepted_drift"] = apply_accepted(comparison.get("drift"), accepted_rules)
     comparison["baseline_path"] = baseline_path
     comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
     print_review(comparison)

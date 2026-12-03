@@ -25,6 +25,14 @@ ROLE_ALIASES = {
     },
 }
 
+# Folder names whose meaning depends on where they live. "queries" is a
+# CQRS application folder at the top level but SQL inside db/; "models" is
+# the domain at the top level but ORM tables inside persistence/.
+AMBIGUOUS_ROLE_TOKENS = {
+    "queries", "commands", "models", "model", "schemas", "entities", "entity",
+    "handlers", "interfaces", "interface",
+}
+
 GENERIC_CLUSTER_NAMES = {
     "app", "src", "lib", "core", "pkg", "root", "source", "python", "js", "ts",
     "backend", "frontend",
@@ -71,6 +79,27 @@ PERSISTENCE_IMPORTS = {
     "sequelize", "knex", "better-sqlite3", "@prisma/client",
 }
 
+def persistence_import_hits(record):
+    """Imports of a database driver or ORM package.
+
+    Relative imports and imports that resolve to a project file are local
+    modules (e.g. a project's own `pg.py`), not database drivers.
+    """
+    hits = []
+    for detail in (record or {}).get("import_details") or []:
+        module = (detail.get("module") or "").strip()
+        if not module or module.startswith("."):
+            continue
+        if detail.get("level"):
+            continue
+        if detail.get("resolved"):
+            continue
+        root = module.split("/")[0].split(".")[0]
+        if module in PERSISTENCE_IMPORTS or root in PERSISTENCE_IMPORTS or module.startswith("django.db"):
+            hits.append(detail)
+    return hits
+
+
 def normalize_token(value):
     return (value or "").lower().replace("-", "_")
 
@@ -102,13 +131,26 @@ def label_file(rel_path):
     filename = parts[-1] if parts else rel_path
     folders = parts[:-1]
 
-    for folder in reversed(folders):
-        role = role_for_token(folder)
-        if role:
-            return {
-                "cluster": normalize_token(folder),
-                "role": role,
-            }
+    role_folders = [
+        (normalize_token(folder), role_for_token(folder))
+        for folder in folders
+        if role_for_token(folder)
+    ]
+    if role_folders:
+        cluster, role = role_folders[-1]
+        if cluster in AMBIGUOUS_ROLE_TOKENS:
+            # app/db/queries is database code and app/api/schemas is API code:
+            # an ambiguous inner folder takes the role of the nearest
+            # unambiguous layer folder that contains it.
+            for outer_cluster, outer_role in reversed(role_folders[:-1]):
+                if outer_cluster not in AMBIGUOUS_ROLE_TOKENS:
+                    if outer_role != role:
+                        cluster, role = outer_cluster, outer_role
+                    break
+        return {
+            "cluster": cluster,
+            "role": role,
+        }
 
     filename_role = role_from_filename(filename)
     if filename_role:

@@ -129,6 +129,30 @@ Not drift:
 
 ---
 
+## Accepting an intentional crossing
+
+Record intentional exceptions in `.architect/accepted.json` instead of re-saving the whole baseline:
+
+```json
+{
+  "accepted": [
+    {
+      "from": "controllers/admin_controller.py",
+      "to": "repositories/*",
+      "type": "layer_skip",
+      "reason": "Admin bulk export reads repositories directly (ARCH-12)."
+    }
+  ]
+}
+```
+
+- `from` and `to` are glob patterns over project-relative paths (`*` also matches `/`). `to` defaults to `*`.
+- For `repository_bypass`, `to` matches the database module, e.g. `sqlite3`. For `cycle`, `from` must match every file that joined the cycle group and `to` matches any file in it.
+- `type` is optional: one of `layer_skip`, `layer_violation`, `unexpected_dependency`, `repository_bypass`, `cycle`, or a list.
+- `reason` is required.
+
+`review` and `pr-review` read the file from the checked-out tree, so a pull request can accept its own crossing. That change is part of the PR diff, the check summary lists every accepted finding with its reason, and it calls out PRs that edit `accepted.json`. Protect `.architect/` with CODEOWNERS if exceptions need a specific reviewer. An invalid file fails the check rather than being ignored.
+
 ## Incremental analysis
 
 Unchanged files are reused from `.architect/parse-cache.json` by content hash. Changed and added files are reparsed. The accepted baseline and the parse cache are separate files. `analyze` never overwrites the accepted baseline.
@@ -141,7 +165,8 @@ Unchanged files are reused from `.architect/parse-cache.json` by content hash. C
 - Framework apps that use an ORM from routes/views are not assumed to have a repository boundary.
 - Generic folder names such as `core`, `lib`, `app`, and `src` are not treated as architecture layers by themselves.
 - Test, example, vendor, generated, migration, and docs directories are skipped so they do not distort the baseline.
-- There is no exception/allowlist file yet. Intentional boundary crossings must be accepted by updating the baseline.
+- Layer roles come from folder and file names. An ambiguous folder (`queries`, `commands`, `models`, `schemas`, `entities`, `handlers`, `interfaces`) inside a layer folder with a different role takes that outer role: `app/db/queries/` is data, `app/api/schemas/` is presentation. On its own, `queries/` is still application.
+- Database access means importing a driver or ORM package. Relative imports and imports that resolve to a project file (a local `pg.py`) are not database access.
 - GitHub annotations include a line number only when the parser recorded one. Missing lines are not invented.
 - Incremental reuse is parse-level; the graph and findings are still rebuilt from the mixed index.
 - Go, Java, C#, and Rust are not parsed yet.

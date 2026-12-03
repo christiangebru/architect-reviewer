@@ -5,6 +5,7 @@ __pycache__/
 snapshots/
 .architect/*
 !.architect/baseline.json
+!.architect/accepted.json
 .test-scratch/
 .architect_repositories.json
 .architect_repositories/
