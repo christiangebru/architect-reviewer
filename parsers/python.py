@@ -32,23 +32,27 @@ def parse_python_file(file_path, rel_path, max_bytes=512000):
     except SyntaxError as exc:
         record["parse_error"] = "syntax error: {0}".format(exc.msg or "invalid Python")
         return record
+    except (ValueError, RecursionError, MemoryError) as exc:
+        record["parse_error"] = "could not parse: {0}".format(exc.__class__.__name__)
+        return record
 
-    for node in ast.walk(tree):
+    for node, type_only, deferred in _iter_imports(tree):
+        flags = {"type_only": type_only, "deferred": deferred}
         if isinstance(node, ast.Import):
             for alias in node.names:
-                record["import_details"].append({
+                record["import_details"].append(dict({
                     "module": alias.name,
                     "names": [alias.asname or alias.name],
                     "line": getattr(node, "lineno", 1),
                     "level": 0,
                     "kind": "import",
                     "raw": "import {0}".format(alias.name),
-                })
+                }, **flags))
                 record["imports"].append(alias.name)
-        elif isinstance(node, ast.ImportFrom):
+        else:
             module = node.module or ""
             names = [alias.name for alias in node.names]
-            record["import_details"].append({
+            record["import_details"].append(dict({
                 "module": module,
                 "names": names,
                 "line": getattr(node, "lineno", 1),
@@ -59,7 +63,7 @@ def parse_python_file(file_path, rel_path, max_bytes=512000):
                     module,
                     ", ".join(names),
                 ),
-            })
+            }, **flags))
             if module or node.level:
                 record["imports"].append(module or ".")
 
@@ -82,6 +86,36 @@ def parse_python_file(file_path, rel_path, max_bytes=512000):
             })
 
     return record
+
+
+def _is_type_checking_test(test):
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    if isinstance(test, ast.Attribute):
+        return test.attr == "TYPE_CHECKING"
+    return False
+
+
+def _iter_imports(tree):
+    """Yield (import_node, type_only, deferred) without recursion.
+
+    type_only: inside an `if TYPE_CHECKING:` block, never executed at runtime.
+    deferred: inside a function body, executed only when the function runs,
+    so it cannot take part in an import-time cycle.
+    """
+    stack = [(tree, False, False)]
+    while stack:
+        node, type_only, deferred = stack.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield node, type_only, deferred
+            continue
+        if isinstance(node, ast.If) and _is_type_checking_test(node.test):
+            children = [(child, True, deferred) for child in node.body]
+            children += [(child, type_only, deferred) for child in node.orelse]
+        else:
+            in_function = deferred or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            children = [(child, type_only, in_function) for child in ast.iter_child_nodes(node)]
+        stack.extend(reversed(children))
 
 
 def _node_loc(node):

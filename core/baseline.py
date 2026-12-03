@@ -12,6 +12,7 @@ from core.config import (
     SKIP_DIRS,
 )
 from core.incremental import hash_source_file
+from graph.dependencies import shortest_cycle_through
 from core.layers import GENERIC_CLUSTER_NAMES, PERSISTENCE_IMPORTS, role_from_filename, role_for_token
 
 
@@ -529,9 +530,13 @@ def build_architecture_baseline(
     inferred=None,
     cycles=None,
     architecture_detection=None,
+    cycle_groups=None,
+    runtime_graph=None,
 ):
+    del runtime_graph
     inferred = inferred or {}
     cycles = cycles or []
+    cycle_groups = _groups_from_cycles(cycles) if cycle_groups is None else [list(group) for group in cycle_groups]
     del architecture_detection
     cluster_edges, edge_examples = _cluster_edge_counts(dependency_graph, resolved_graph)
     layers = _build_layers(dependency_graph, cluster_edges, edge_examples)
@@ -604,6 +609,7 @@ def build_architecture_baseline(
         "dependencies": dependencies,
         "persistence_access": _persistence_access(dependency_graph),
         "cycles": cycles,
+        "cycle_groups": cycle_groups,
         "files": _file_entries(project_root, dependency_graph, resolved_graph),
         "notes": [] if enough else [
             "Not enough repeated structure to treat this as an established architecture. Findings are limited to proven graph facts such as cycles."
@@ -675,24 +681,131 @@ def _edge_set(baseline):
     }
 
 
-def _canonical_cycle(cycle):
-    body = list(cycle[:-1]) if len(cycle) > 1 and cycle[0] == cycle[-1] else list(cycle)
-    if not body:
-        return tuple()
-    start = body.index(min(body))
-    rotated = body[start:] + body[:start]
-    return tuple(rotated + [rotated[0]])
+def _groups_from_cycles(cycles):
+    """Merge cycles that share files into cycle groups (for old baselines)."""
+    parent = {}
+
+    def find(item):
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    for cycle in cycles or []:
+        members = [item for item in cycle if item]
+        for item in members:
+            parent.setdefault(item, item)
+        for item in members[1:]:
+            root_a, root_b = find(members[0]), find(item)
+            if root_a != root_b:
+                parent[root_b] = root_a
+    groups = defaultdict(set)
+    for item in parent:
+        groups[find(item)].add(item)
+    return [sorted(group) for group in groups.values() if len(group) > 1]
 
 
-def _cycle_set(baseline, renames=None):
+def _cycle_groups(container, renames=None):
+    """Cycle groups (strongly connected files) from a baseline or architecture dict."""
     renames = renames or {}
-    cycles = set()
-    for cycle in baseline.get("cycles") or []:
-        mapped = [renames.get(item, item) for item in cycle]
-        key = _canonical_cycle(mapped)
-        if key:
-            cycles.add(key)
-    return cycles
+    container = container or {}
+    groups = container.get("cycle_groups")
+    if groups is None:
+        groups = _groups_from_cycles(container.get("cycles"))
+    mapped = []
+    for group in groups or []:
+        members = sorted({renames.get(item, item) for item in group if item})
+        if len(members) > 1:
+            mapped.append(members)
+    return sorted(mapped, key=lambda group: (-len(group), group))
+
+
+def _analysis_cycle_groups(analysis, renames=None):
+    current = analysis.get("architecture") or {}
+    if current.get("cycle_groups") is not None or current.get("cycles") is not None:
+        return _cycle_groups(current, renames)
+    return _cycle_groups(analysis, renames)
+
+
+def _new_cycle_groups(current_groups, prior_groups, runtime_graph):
+    """Current cycle groups that are not contained in a single prior group.
+
+    A group that only lost files, or gained edges among the same files, is not
+    new. A group that gained files (or merged two groups) is new, and the
+    files that joined are named so the finding points at the change.
+    """
+    prior_sets = [set(group) for group in prior_groups]
+    new_groups = []
+    for group in current_groups:
+        members = set(group)
+        if any(members <= prior for prior in prior_sets):
+            continue
+        overlap = max(prior_sets, key=lambda prior: (len(members & prior), sorted(prior)), default=set())
+        joined = sorted(members - overlap) if members & overlap else sorted(members)
+        cycle = None
+        if runtime_graph:
+            cycle = shortest_cycle_through(runtime_graph, joined[0], members)
+        if not cycle:
+            cycle = list(group) + [group[0]]
+        new_groups.append({
+            "members": sorted(members),
+            "joined": joined,
+            "previous_members": sorted(members & overlap),
+            "cycle": cycle,
+        })
+    return new_groups
+
+
+def _resolved_cycle_groups(current_groups, prior_groups):
+    current_sets = [set(group) for group in current_groups]
+    resolved = []
+    for group in prior_groups:
+        if not any(set(group) <= current for current in current_sets):
+            resolved.append(list(group))
+    return resolved
+
+
+def _cycle_drift_item(item, cluster_of=None):
+    cycle = item["cycle"]
+    path = " -> ".join(cycle)
+    joined = item["joined"]
+    previous = item["previous_members"]
+    if previous:
+        reason = "{0} joined a group of {1} file(s) that import each other at load time.".format(
+            ", ".join(joined), len(previous)
+        )
+    else:
+        reason = "{0} files now import each other at load time; this cycle did not exist before.".format(
+            len(item["members"])
+        )
+    evidence = [path]
+    if len(item["members"]) > len(cycle) - 1:
+        evidence.append("Cycle group ({0} files): {1}".format(
+            len(item["members"]), ", ".join(item["members"][:12])
+        ))
+    first = joined[0] if joined else (cycle[0] if cycle else "")
+    return _drift_item(
+        issue_type="cycle",
+        severity="critical",
+        kind="deterministic",
+        confidence=1.0,
+        title="Architectural drift",
+        changed=path,
+        established="acyclic module dependencies",
+        reason=reason,
+        problem="{0} is a new circular dependency compared with the baseline.".format(path),
+        evidence=evidence,
+        established_pattern="acyclic module dependencies",
+        affected_files=list(item["members"]),
+        why_it_matters="Files in an import cycle cannot be loaded, tested, or changed independently.",
+        classification="proven",
+        file=first,
+        imported=path,
+        layer=(cluster_of or {}).get(first, "unknown"),
+        imported_layer="multiple",
+        cycle_group=list(item["members"]),
+        joined_files=list(joined),
+    )
 
 
 def _analysis_edge_set(analysis):
@@ -704,13 +817,6 @@ def _analysis_edge_set(analysis):
         for source, targets in (analysis.get("resolved_graph") or {}).items()
         for target in targets
     }
-
-
-def _analysis_cycles(analysis):
-    current = analysis.get("architecture") or {}
-    if current.get("cycles") is not None:
-        return {"cycles": current.get("cycles") or []}
-    return {"cycles": analysis.get("cycles") or []}
 
 
 def _persistence_set(items, renames=None):
@@ -739,49 +845,34 @@ def compare_to_baseline(baseline, analysis, reference=None, renames=None):
     current_edges = _analysis_edge_set(analysis)
     if reference is not None:
         prior_edges_raw = _analysis_edge_set(reference)
-        prior_cycles = _cycle_set(_analysis_cycles(reference), renames)
+        prior_groups = _analysis_cycle_groups(reference, renames)
         prior_persistence = _persistence_set(
             (reference.get("architecture") or {}).get("persistence_access"), renames
         )
         comparison_mode = "base_tree"
     else:
         prior_edges_raw = _edge_set(baseline)
-        prior_cycles = _cycle_set(baseline, renames)
+        prior_groups = _cycle_groups(baseline, renames)
         prior_persistence = _persistence_set(baseline.get("persistence_access"), renames)
         comparison_mode = "baseline_snapshot"
     baseline_edges = {
         (renames.get(source, source), renames.get(target, target))
         for source, target in prior_edges_raw
     }
-    current_cycles = _cycle_set(_analysis_cycles(analysis))
+    current_groups = _analysis_cycle_groups(analysis)
+    runtime_graph = analysis.get("runtime_graph")
+    if runtime_graph is None:
+        runtime_graph = analysis.get("resolved_graph") or {}
     added_edges = sorted(current_edges - baseline_edges)
     removed_edges = sorted(baseline_edges - current_edges)
-    new_cycles = [list(cycle) for cycle in sorted(current_cycles - prior_cycles)]
-    resolved_cycles = [list(cycle) for cycle in sorted(prior_cycles - current_cycles)]
+    new_groups = _new_cycle_groups(current_groups, prior_groups, runtime_graph)
+    new_cycles = [item["cycle"] for item in new_groups]
+    resolved_cycles = _resolved_cycle_groups(current_groups, prior_groups)
 
     drift = []
     if not baseline_enough:
-        for cycle in new_cycles:
-            drift.append(_drift_item(
-                issue_type="cycle",
-                severity="critical",
-                kind="deterministic",
-                confidence=1.0,
-                title="Architectural drift",
-                changed=" -> ".join(cycle),
-                established="acyclic module dependencies",
-                reason="This cycle did not exist in the saved architecture baseline.",
-                problem="{0} is a new circular dependency compared with the baseline.".format(" -> ".join(cycle)),
-                evidence=[" -> ".join(cycle)],
-                established_pattern="acyclic module dependencies",
-                affected_files=[file_path for file_path in cycle if file_path],
-                why_it_matters="This cycle did not exist in the saved architecture baseline.",
-                classification="proven",
-                file=cycle[0] if cycle else "",
-                imported=" -> ".join(cycle),
-                layer="unknown",
-                imported_layer="multiple",
-            ))
+        for item in new_groups:
+            drift.append(_cycle_drift_item(item))
         if drift:
             summary = "{0} new cycle(s); baseline has no established layered architecture.".format(len(drift))
         else:
@@ -792,6 +883,7 @@ def compare_to_baseline(baseline, analysis, reference=None, renames=None):
             "added_dependencies": [{"source": source, "target": target} for source, target in added_edges],
             "removed_dependencies": [{"source": source, "target": target} for source, target in removed_edges],
             "new_cycles": new_cycles,
+            "new_cycle_groups": new_groups,
             "resolved_cycles": resolved_cycles,
             "drift": drift,
             "summary": summary,
@@ -992,27 +1084,8 @@ def compare_to_baseline(baseline, analysis, reference=None, renames=None):
                 line=hits[0].get("line"),
             ))
 
-    for cycle in new_cycles:
-        drift.append(_drift_item(
-            issue_type="cycle",
-            severity="critical",
-            kind="deterministic",
-            confidence=1.0,
-            title="Architectural drift",
-            changed=" -> ".join(cycle),
-            established="acyclic module dependencies",
-            reason="This cycle did not exist in the saved architecture baseline.",
-            problem="{0} is a new circular dependency compared with the baseline.".format(" -> ".join(cycle)),
-            evidence=[" -> ".join(cycle)],
-            established_pattern="acyclic module dependencies",
-            affected_files=[file_path for file_path in cycle if file_path],
-            why_it_matters="This cycle did not exist in the saved architecture baseline.",
-            classification="proven",
-            file=cycle[0] if cycle else "",
-            imported=" -> ".join(cycle),
-            layer=cluster_of.get(cycle[0], "unknown") if cycle else "unknown",
-            imported_layer="multiple",
-        ))
+    for item in new_groups:
+        drift.append(_cycle_drift_item(item, cluster_of))
 
     unique = []
     seen = set()
@@ -1036,6 +1109,7 @@ def compare_to_baseline(baseline, analysis, reference=None, renames=None):
         "added_dependencies": [{"source": source, "target": target} for source, target in added_edges],
         "removed_dependencies": [{"source": source, "target": target} for source, target in removed_edges],
         "new_cycles": new_cycles,
+        "new_cycle_groups": new_groups,
         "resolved_cycles": resolved_cycles,
         "drift": unique,
         "summary": summary,

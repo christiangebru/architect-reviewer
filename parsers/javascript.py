@@ -19,14 +19,33 @@ MAX_EXTENDS_DEPTH = 5
 
 # Patterns run over the whole comment-stripped source, so statements may span
 # lines (Prettier breaks long import lists across lines).
-IMPORT_PATTERNS = [
+# Patterns run over the whole comment-stripped source, so statements may span
+# lines (Prettier breaks long import lists across lines). Each pattern names
+# the specifier group "spec".
+STATIC_IMPORT = re.compile(
     # import x from 'm' / import { a,\n b } from 'm' / export * from 'm' / import type T from 'm'
-    re.compile(r"""\b(?:import|export)\s+(?:type\s+)?[\w\s{},*$]*?\bfrom\s*(['"])([^'"\n]+)\1"""),
-    # import 'side-effect'
-    re.compile(r"""\bimport\s*(['"])([^'"\n]+)\1"""),
-    # require('m') / import('m')
-    re.compile(r"""\b(?:require|import)\s*\(\s*(['"])([^'"\n]+)\1\s*\)"""),
-]
+    r"""\b(?:import|export)\s+(?P<type>type\s+)?(?P<clause>[\w\s{},*$]*?)\bfrom\s*(?P<q>['"])(?P<spec>[^'"\n]+)(?P=q)"""
+)
+SIDE_EFFECT_IMPORT = re.compile(r"""\bimport\s*(?P<q>['"])(?P<spec>[^'"\n]+)(?P=q)""")
+REQUIRE_CALL = re.compile(r"""\brequire\s*\(\s*(?P<q>['"])(?P<spec>[^'"\n]+)(?P=q)\s*\)""")
+DYNAMIC_IMPORT = re.compile(r"""\bimport\s*\(\s*(?P<q>['"])(?P<spec>[^'"\n]+)(?P=q)\s*\)""")
+IMPORT_PATTERNS = [STATIC_IMPORT, SIDE_EFFECT_IMPORT, REQUIRE_CALL, DYNAMIC_IMPORT]
+
+
+def _type_only_clause(match):
+    """True for `import type …` and `import { type A, type B } from …`.
+
+    TypeScript erases these, so they never load the module at runtime.
+    """
+    clause = (match.group("clause") or "").strip()
+    if match.group("type"):
+        # `import type from './x'` is a default import named "type".
+        return bool(clause)
+    if not clause.startswith("{") or not clause.endswith("}"):
+        return False
+    specifiers = [item.strip() for item in clause[1:-1].split(",") if item.strip()]
+    return bool(specifiers) and all(item.startswith("type ") for item in specifiers)
+
 
 STATEMENT_KEYWORD = re.compile(r"\b(?:import|export|require)\b")
 
@@ -108,17 +127,19 @@ def parse_javascript_file(file_path, rel_path, max_bytes=512000):
     found = {}
     for pattern in IMPORT_PATTERNS:
         for match in pattern.finditer(code):
-            position = match.start(2)
+            position = match.start("spec")
             if position in found:
                 continue
             statement_start = match.start()
             keywords = list(STATEMENT_KEYWORD.finditer(code, match.start(), position))
             if keywords:
                 statement_start = keywords[-1].start()
-            found[position] = (match.group(2), statement_start)
+            type_only = pattern is STATIC_IMPORT and _type_only_clause(match)
+            deferred = pattern is DYNAMIC_IMPORT
+            found[position] = (match.group("spec"), statement_start, type_only, deferred)
 
     for position in sorted(found):
-        specifier, statement_start = found[position]
+        specifier, statement_start, type_only, deferred = found[position]
         line_number = bisect.bisect_right(line_starts, position)
         statement_line = bisect.bisect_right(line_starts, statement_start)
         raw = " ".join(
@@ -131,6 +152,8 @@ def parse_javascript_file(file_path, rel_path, max_bytes=512000):
             "line": statement_line,
             "level": 1 if specifier.startswith(".") else 0,
             "raw": raw[:200],
+            "type_only": type_only,
+            "deferred": deferred,
         })
 
     for line_number, line in enumerate(lines, start=1):

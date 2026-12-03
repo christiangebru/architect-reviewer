@@ -116,7 +116,7 @@ Typical drift:
 
 - a presentation module skipping an established service/repository path
 - a module reversing an established dependency direction
-- a new circular dependency
+- a new circular dependency: a file joining a group of files that import each other at load time, or two such groups merging
 - direct database access after a repository/persistence boundary was established
 
 Not drift:
@@ -148,7 +148,9 @@ Unchanged files are reused from `.architect/parse-cache.json` by content hash. C
 - Only relative `extends` in `tsconfig.json` are followed; aliases defined in an npm-package base config are not resolved. Workspace package names (`@org/pkg` resolved through `node_modules` symlinks) are not resolved either.
 - Changing the analyzer version changes which edges are detected. `pr-review` analyzes both trees with the same version, so this is safe there; re-save the baseline before using `review` against an older baseline.
 - There is no LLM layer. Findings are deterministic and evidence-backed.
-- Libraries with internal import cycles may report a circular-dependency finding. That is a graph fact, not an invented layered architecture.
+- Cycles are detected on the import-time graph only. Imports inside `if TYPE_CHECKING:`, TypeScript `import type` / all-`type` named imports, function-local imports, and dynamic `import()` still count as dependencies for layer drift, but cannot form a cycle.
+- Cycles are tracked as groups of files that import each other (strongly connected components). A new import between files already in the same group is not new drift; a file joining a group is.
+- Intentional load-time cycles, such as the Flask pattern of importing routes at the bottom of a package `__init__.py`, are still reported. If they already exist in the baseline or on the base branch they are not new PR drift.
 
 ---
 

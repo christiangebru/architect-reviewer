@@ -1,5 +1,5 @@
 import os
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from core.config import MAX_INDIRECT_CHAINS, MAX_INDIRECT_GRAPH_SIZE
 from core.incremental import build_incremental_index
@@ -153,7 +153,24 @@ def _is_javascript_file(path):
     return os.path.splitext(path)[1].lower() in JS_EXTENSIONS
 
 
-def build_graph(dependency_graph):
+def is_runtime_import(detail):
+    """False for imports that never execute at module load time.
+
+    Type-only imports (`if TYPE_CHECKING:`, TypeScript `import type`) are
+    erased, and function-local or dynamic imports run later, so neither can
+    form an import-time cycle.
+    """
+    if not isinstance(detail, dict):
+        return True
+    return not (detail.get("type_only") or detail.get("deferred"))
+
+
+def build_graph(dependency_graph, runtime_only=False):
+    """Resolve imports to project files.
+
+    With runtime_only=True, imports that do not run at module load time are
+    left out; that graph is the one used for cycle detection.
+    """
     graph = {}
     records = graph_records(dependency_graph)
     module_index = build_module_index(dependency_graph)
@@ -166,6 +183,8 @@ def build_graph(dependency_graph):
         ]
         javascript = _is_javascript_file(file_path)
         for detail in details:
+            if runtime_only and not is_runtime_import(detail):
+                continue
             if javascript:
                 hit = resolve_javascript_specifier(
                     file_path,
@@ -178,7 +197,7 @@ def build_graph(dependency_graph):
                 resolved_files = resolve_python_import(detail, file_path, module_index)
             else:
                 resolved_files = []
-            if isinstance(detail, dict) and data.get("import_details"):
+            if not runtime_only and isinstance(detail, dict) and data.get("import_details"):
                 detail["resolved"] = list(resolved_files)
             for resolved_file in resolved_files:
                 if resolved_file != file_path and resolved_file in records:
@@ -186,43 +205,103 @@ def build_graph(dependency_graph):
     return graph
 
 
+def strongly_connected_components(graph):
+    """Tarjan's algorithm, iterative so deep import chains cannot overflow the stack."""
+    index_of = {}
+    lowlink = {}
+    on_stack = set()
+    stack = []
+    components = []
+    counter = 0
+
+    for root in sorted(graph):
+        if root in index_of:
+            continue
+        work = [(root, iter(sorted(n for n in graph.get(root, ()) if n in graph)))]
+        index_of[root] = lowlink[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            node, neighbors = work[-1]
+            advanced = False
+            for neighbor in neighbors:
+                if neighbor not in index_of:
+                    index_of[neighbor] = lowlink[neighbor] = counter
+                    counter += 1
+                    stack.append(neighbor)
+                    on_stack.add(neighbor)
+                    work.append((neighbor, iter(sorted(n for n in graph.get(neighbor, ()) if n in graph))))
+                    advanced = True
+                    break
+                if neighbor in on_stack:
+                    lowlink[node] = min(lowlink[node], index_of[neighbor])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                lowlink[parent] = min(lowlink[parent], lowlink[node])
+            if lowlink[node] == index_of[node]:
+                component = []
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    component.append(member)
+                    if member == node:
+                        break
+                components.append(sorted(component))
+    return components
+
+
+def detect_cycle_groups(graph):
+    """Groups of files that import each other, directly or indirectly.
+
+    Each group is a strongly connected component with more than one file.
+    Groups are stable: adding or removing an edge inside a group does not
+    change it, unlike an enumeration of individual cycles.
+    """
+    groups = [component for component in strongly_connected_components(graph) if len(component) > 1]
+    return sorted(groups, key=lambda group: (-len(group), group))
+
+
+def shortest_cycle_through(graph, node, members=None):
+    """Shortest closed path node -> ... -> node, staying inside `members`."""
+    allowed = set(members) if members is not None else None
+    previous = {}
+    queue = deque()
+    for neighbor in sorted(graph.get(node, ())):
+        if allowed is not None and neighbor not in allowed:
+            continue
+        if neighbor == node:
+            return [node, node]
+        if neighbor not in previous:
+            previous[neighbor] = node
+            queue.append(neighbor)
+    while queue:
+        current = queue.popleft()
+        for neighbor in sorted(graph.get(current, ())):
+            if allowed is not None and neighbor not in allowed:
+                continue
+            if neighbor == node:
+                path = [current]
+                while path[-1] != node:
+                    path.append(previous[path[-1]])
+                path.reverse()
+                return path + [node]
+            if neighbor not in previous:
+                previous[neighbor] = current
+                queue.append(neighbor)
+    return None
+
+
 def detect_cycles(graph):
-    visited = set()
-    stack = set()
+    """One representative cycle per cycle group, through the group's first file."""
     cycles = []
-    seen = set()
-
-    def canonical(path):
-        body = path[:-1] if path and path[0] == path[-1] else list(path)
-        if not body:
-            return tuple()
-        start = body.index(min(body))
-        rotated = body[start:] + body[:start]
-        return tuple(rotated)
-
-    def dfs(node, path):
-        if node in stack:
-            cycle_start = path.index(node)
-            cycle = path[cycle_start:]
-            if cycle[-1] != node:
-                cycle = cycle + [node]
-            key = canonical(cycle)
-            if key and key not in seen:
-                seen.add(key)
-                cycles.append(list(key) + [key[0]])
-            return
-        if node in visited:
-            return
-
-        visited.add(node)
-        stack.add(node)
-        for neighbor in sorted(graph.get(node, [])):
-            if neighbor in graph:
-                dfs(neighbor, path + [neighbor])
-        stack.remove(node)
-
-    for node in sorted(graph):
-        dfs(node, [node])
+    for group in detect_cycle_groups(graph):
+        cycle = shortest_cycle_through(graph, group[0], group)
+        if cycle:
+            cycles.append(cycle)
     return cycles
 
 

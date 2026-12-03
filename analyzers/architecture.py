@@ -12,6 +12,7 @@ from core.scope import build_analysis_scope
 from graph.dependencies import (
     build_graph,
     build_project_index,
+    detect_cycle_groups,
     detect_cycles,
     detect_indirect_dependencies,
     dependency_graph_edges,
@@ -124,7 +125,10 @@ def analyze_project_architecture(
     analyzed_files = scope["analyzed_files"]
     analyzed_graph = {path: dependency_graph[path] for path in analyzed_files if path in dependency_graph}
     resolved_graph = _subgraph(full_resolved, analyzed_files)
-    cycles = detect_cycles(resolved_graph)
+    # Cycles only count imports that execute at module load time.
+    runtime_graph = _subgraph(build_graph(dependency_graph, runtime_only=True), analyzed_files)
+    cycle_groups = detect_cycle_groups(runtime_graph)
+    cycles = detect_cycles(runtime_graph)
     current_architecture = build_architecture_baseline(
         project_root,
         scope,
@@ -132,6 +136,8 @@ def analyze_project_architecture(
         resolved_graph,
         inferred=inferred,
         cycles=cycles,
+        cycle_groups=cycle_groups,
+        runtime_graph=runtime_graph,
     )
     inferred["enough_structure"] = current_architecture.get("enough_structure", False)
     inferred["established_pattern"] = current_architecture.get("summary_path") or ""
@@ -191,6 +197,8 @@ def analyze_project_architecture(
         "findings": findings,
         "issues": issues,
         "cycles": cycles,
+        "cycle_groups": cycle_groups,
+        "runtime_graph": {file: sorted(targets) for file, targets in runtime_graph.items()},
         "indirect_dependencies": indirect_dependencies,
         "hotspot_files": hotspot_files,
         "score": score,
