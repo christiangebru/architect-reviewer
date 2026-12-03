@@ -1,10 +1,16 @@
-name: Architecture Check
+name: Architect Drift Review
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   architecture-check:
+    name: Architect Drift Review
     runs-on: ubuntu-latest
 
     steps:
@@ -18,12 +24,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run architecture PR check
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Review pull request against architecture baseline
+        env:
+          PYTHONPATH: .
         run: |
-          set +e
-          python cli.py pr-check origin/main HEAD
-          status=$?
-          if [ "$status" -eq 2 ]; then
-            exit 2
-          fi
-          exit 0
+          python ./architect pr-review \
+            "${{ github.event.pull_request.base.sha }}" \
+            "${{ github.sha }}"

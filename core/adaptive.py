@@ -1,3 +1,9 @@
+"""Legacy folder-name architecture classification.
+
+This module is not the architecture source of truth. ArchitectureBaseline
+records observed layers, directions, and patterns. Folder names remain
+evidence during baseline inference via core.layers, not a competing model.
+"""
 import os
 from collections import Counter, defaultdict
 
@@ -98,8 +104,10 @@ def detect_project_architecture_type(project_root):
     layered_count = sum(1 for layer in ["routes", "services", "models"] if layer in detected_layers)
     if layered_count >= 2:
         scores["layered_backend"] += layered_count * 2
+    if _has_any_folder(folder_counts, {"routes", "routers", "api", "endpoints", "controllers"}) and _has_any_folder(folder_counts, {"services", "service"}) and _has_any_folder(folder_counts, {"models", "schemas", "repositories", "repository"}):
+        scores["layered_backend"] += 6
 
-    frontend_exts = file_ext_counts[".tsx"] + file_ext_counts[".jsx"] + file_ext_counts[".ts"] + file_ext_counts[".js"]
+    frontend_exts = file_ext_counts[".tsx"] + file_ext_counts[".jsx"]
     if frontend_exts:
         scores["frontend_react_like"] += min(5, frontend_exts)
     if _has_any_folder(folder_counts, {"components", "hooks", "pages", "screens"}):
@@ -138,7 +146,7 @@ def _confidence_for_type(architecture_type, scores, detected_layers, python_file
     expected_layers = _expected_layers(architecture_type)
     layer_match = len(set(expected_layers) & detected_layers) / max(1, len(expected_layers))
     score_strength = min(1.0, scores[architecture_type] / 8)
-    file_signal = 1.0 if (python_files or architecture_type == "frontend_react_like" and frontend_exts) else 0.4
+    file_signal = 1.0 if (python_files or frontend_exts or architecture_type == "layered_backend") else 0.4
     return round(max(0.0, min(1.0, (layer_match * 0.55) + (score_strength * 0.35) + (file_signal * 0.10))), 2)
 
 

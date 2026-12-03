@@ -1,73 +1,157 @@
 # Architect Drift Reviewer
 
-A system that analyzes how software architecture changes over time, detects structural risks, and enforces architecture rules in pull requests.
+A developer tool that understands the architecture a repository has actually established and detects architectural drift when the code changes.
+
+It does not enforce a generic "best architecture." It learns the architecture demonstrated by the repository, saves that as a baseline, and reviews later changes against it.
 
 ---
 
-## What it does
+## Core workflow
 
-Architect Drift Reviewer analyzes a codebase and detects:
+```
+Repository
+    → parse and graph
+    → ArchitectureBaseline
+    → save accepted baseline
+    → review later changes / pull requests
+    → evidence-backed drift
+```
 
-- Dependency cycles
-- Layer violations (routes → services → models rules)
-- Hotspots (over-dependent files)
-- Architecture drift over time (Git history)
-- Risky pull requests before merge
+If a repository establishes:
 
----
+`Controller → Service → Repository → Database`
 
-## Key Features
+and a change introduces:
 
-### Static Analysis
-- Dependency graph generation
-- Cycle detection
-- Layer violation detection
-- Hotspot identification
+`Controller → Database`
 
-### Adaptive Architecture Detection
-- Automatically detects architecture style (e.g. layered backend)
-- Adjusts rules dynamically per project
-
-### Git Intelligence
-- Tracks architecture changes over time
-- Detects when and where degradation starts
-- Builds architecture history timeline
-
-### PR Enforcement
-- Analyzes pull requests before merge
-- Blocks risky architectural changes
-- CI/CD integration ready (GitHub Actions included)
+the reviewer reports architectural drift with the changed edge, the established path, evidence, and confidence.
 
 ---
 
-## CLI Usage
+## Supported languages
 
-bash ./architect analyze <project_path> ./architect report <project_path> ./architect compare <path1> <path2> ./architect git-drift <project_path> ./architect history <project_path> ./architect pr-check <base> <head> 
+- Python (AST)
+- JavaScript / TypeScript (import analysis, including multi-line imports, `tsconfig.json` / `jsconfig.json` `baseUrl` and `paths` aliases, and ESM `./x.js` imports of `x.ts` sources)
 
----
+Python `from package import module` resolves to the submodule file, including namespace packages without `__init__.py`.
 
-## Example
-
-bash ./architect analyze examples/test_project 
-
----
-
-## Architecture Intelligence
-
-The system evolves analysis across 3 layers:
-
-- Phase 2: Adaptive architecture detection
-- Phase 3: Git-based architecture evolution tracking
-- Phase 4: Pull request enforcement engine
+Unsupported languages are counted and skipped. Repository source is never executed.
 
 ---
 
-## Goal
+## CLI
 
-To prevent architecture degradation before it reaches production.
+Analyze current code (does not save a baseline):
+
+```
+./architect analyze ./my-repository
+./architect analyze ./my-repository --select src/controllers
+```
+
+Save the accepted architecture:
+
+```
+./architect baseline ./my-repository
+```
+
+This writes `.architect/baseline.json`. Commit that file on the default branch.
+
+Compare the current tree against a saved baseline:
+
+```
+./architect review ./my-repository
+./architect review ./my-repository --against .architect/baseline.json
+```
+
+Review a pull request (current checkout is HEAD):
+
+```
+./architect pr-review <base-sha-or-branch> HEAD
+./architect pr-check origin/main HEAD
+```
+
+Statuses:
+
+- `PASS` (exit 0) — no new drift versus the accepted baseline
+- `DRIFT` (exit 2) — new architectural drift in the PR
+- `BASELINE_REQUIRED` (exit 3) — no `.architect/baseline.json` on the base ref
+- `BASELINE_INVALID` (exit 1) — baseline could not be loaded
+- `ERROR` (exit 1) — git or analysis failure
+
+`pr-review` uses the baseline for the accepted architecture model (layers, directions, established paths), and analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
+
+- problems that already exist on the base branch are not blamed on the PR, even if they were merged after the baseline was saved
+- renamed or moved files (detected by `git diff -M`) do not count as new dependencies
+
+If the base tree cannot be analyzed, the review falls back to comparing against the saved baseline's own edges and says so in the output.
+
+---
+
+## GitHub Actions
+
+The included workflow runs on `pull_request` opened, synchronize, and reopened.
+
+It compares the checked-out PR tree against `.architect/baseline.json` from the base SHA and fails the check when new drift is found. The check summary includes the changed relationship, established architecture, reason, evidence, and confidence. It does not dump the full analyzer report.
+
+Commit a baseline on the default branch before relying on CI:
+
+```
+./architect baseline .
+git add .architect/baseline.json
+git commit -m "Save architecture baseline"
+```
+
+`.architect/baseline.json` is meant to be committed. `.architect/parse-cache.json` stays local and is gitignored.
+
+`pr-review` analyzes the current checkout. In CI that is the pull request merge commit (`github.sha`). Locally, check out the PR head first.
+
+---
+
+## What counts as drift
+
+Drift is a **new** relationship that contradicts the accepted ArchitectureBaseline.
+
+Typical drift:
+
+- a presentation module skipping an established service/repository path
+- a module reversing an established dependency direction
+- a new circular dependency
+- direct database access after a repository/persistence boundary was established
+
+Not drift:
+
+- problems that already exist in the saved baseline
+- documentation, config, or test-only changes
+- imports of standard library or third-party packages
+- utility/shared imports that are not established layer boundaries
+- a repository that never demonstrated a layered architecture in the first place
+
+---
+
+## Incremental analysis
+
+Unchanged files are reused from `.architect/parse-cache.json` by content hash. Changed and added files are reparsed. The accepted baseline and the parse cache are separate files. `analyze` never overwrites the accepted baseline.
+
+---
+
+## Limitations
+
+- Architecture is inferred from observed structure, not from preferred styles such as MVC or DDD.
+- Framework apps that use an ORM from routes/views are not assumed to have a repository boundary.
+- Generic folder names such as `core`, `lib`, `app`, and `src` are not treated as architecture layers by themselves.
+- Test, example, vendor, generated, migration, and docs directories are skipped so they do not distort the baseline.
+- There is no exception/allowlist file yet. Intentional boundary crossings must be accepted by updating the baseline.
+- GitHub annotations include a line number only when the parser recorded one. Missing lines are not invented.
+- Incremental reuse is parse-level; the graph and findings are still rebuilt from the mixed index.
+- Go, Java, C#, and Rust are not parsed yet.
+- Only relative `extends` in `tsconfig.json` are followed; aliases defined in an npm-package base config are not resolved. Workspace package names (`@org/pkg` resolved through `node_modules` symlinks) are not resolved either.
+- Changing the analyzer version changes which edges are detected. `pr-review` analyzes both trees with the same version, so this is safe there; re-save the baseline before using `review` against an older baseline.
+- There is no LLM layer. Findings are deterministic and evidence-backed.
+- Libraries with internal import cycles may report a circular-dependency finding. That is a graph fact, not an invented layered architecture.
 
 ---
 
 ## Status
 
-This is an active research + product system.
+Active product. The architecture baseline and PR review path are the source of truth for drift.

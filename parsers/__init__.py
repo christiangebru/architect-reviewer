@@ -1,0 +1,77 @@
+import os
+
+from core.config import MAX_ANALYZED_FILES, MAX_FILE_BYTES, SKIP_DIRS
+from parsers.javascript import JS_EXTENSIONS, parse_javascript_file
+from parsers.python import parse_python_file
+
+
+PYTHON_EXTENSIONS = {".py"}
+SUPPORTED_EXTENSIONS = PYTHON_EXTENSIONS | JS_EXTENSIONS
+
+
+def language_for_path(rel_path):
+    ext = os.path.splitext(rel_path)[1].lower()
+    if ext in PYTHON_EXTENSIONS:
+        return "python"
+    if ext in {".ts", ".tsx", ".mts", ".cts"}:
+        return "typescript"
+    if ext in JS_EXTENSIONS:
+        return "javascript"
+    return None
+
+
+def parse_source_file(file_path, rel_path, max_bytes=MAX_FILE_BYTES):
+    language = language_for_path(rel_path)
+    if language == "python":
+        return parse_python_file(file_path, rel_path, max_bytes=max_bytes)
+    if language in {"javascript", "typescript"}:
+        return parse_javascript_file(file_path, rel_path, max_bytes=max_bytes)
+    return None
+
+
+def is_test_filename(filename):
+    name = (filename or "").lower()
+    stem, ext = os.path.splitext(name)
+    if stem.startswith("test_") or stem.endswith("_test"):
+        return True
+    if ".test." in name or name.endswith(".test" + ext):
+        return True
+    if ".spec." in name or name.endswith(".spec" + ext):
+        return True
+    return False
+
+
+def collect_source_files(project_root, max_files=MAX_ANALYZED_FILES):
+    files = []
+    truncated = False
+    unsupported = 0
+
+    for root, dirs, filenames in os.walk(project_root):
+        dirs[:] = [
+            directory for directory in dirs
+            if directory not in SKIP_DIRS
+            and not directory.startswith(".")
+            and not os.path.islink(os.path.join(root, directory))
+        ]
+        dirs.sort()
+        for filename in sorted(filenames):
+            if filename.startswith(".") or is_test_filename(filename):
+                continue
+            ext = os.path.splitext(filename)[1].lower()
+            if ext not in SUPPORTED_EXTENSIONS:
+                if ext in {
+                    ".java", ".go", ".rs", ".rb", ".php", ".cs", ".kt", ".swift", ".scala",
+                    ".c", ".h", ".cpp", ".hpp",
+                }:
+                    unsupported += 1
+                continue
+            file_path = os.path.join(root, filename)
+            if os.path.islink(file_path):
+                continue
+            rel_path = os.path.relpath(file_path, project_root)
+            if len(files) >= max_files:
+                truncated = True
+                return files, truncated, unsupported
+            files.append((file_path, rel_path))
+
+    return files, truncated, unsupported

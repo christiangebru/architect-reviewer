@@ -4,17 +4,40 @@ import subprocess
 import tempfile
 
 from analyzers.architecture import analyze_project_architecture
+from core.config import MAX_GIT_COMMITS
 from core.rules_shared import classify_architecture_change
 from core.snapshots import compare_snapshot_data, snapshot_from_analysis
 
 
-def run_git(project_path, args):
-    result = subprocess.run(
-        ["git", "-C", project_path] + args,
+def git_argv(cwd, args):
+    command = ["git"]
+    if cwd:
+        command.extend(["-C", cwd])
+    command.extend(["-c", "core.hooksPath=" + os.devnull])
+    command.extend(list(args))
+    return command
+
+
+def git_env():
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
+def run_git_command(cwd, args, check=True, timeout=None):
+    return subprocess.run(
+        git_argv(cwd, args),
         capture_output=True,
         text=True,
-        check=True,
+        check=check,
+        env=git_env(),
+        timeout=timeout,
     )
+
+
+def run_git(project_path, args):
+    result = run_git_command(project_path, args, check=True)
     return result.stdout.strip()
 
 
@@ -22,8 +45,12 @@ def get_repo_root(project_path):
     return os.path.realpath(run_git(project_path, ["rev-parse", "--show-toplevel"]))
 
 
-def get_commit_history(project_path):
-    output = run_git(project_path, ["log", "--reverse", "--format=%H|%cI"])
+def get_commit_history(project_path, max_commits=None):
+    max_commits = MAX_GIT_COMMITS if max_commits is None else max_commits
+    args = ["log", "--reverse", "--format=%H|%cI"]
+    if max_commits:
+        args = ["log", "-n", str(max_commits), "--reverse", "--format=%H|%cI"]
+    output = run_git(project_path, args)
     commits = []
 
     for line in output.splitlines():
@@ -55,32 +82,25 @@ def create_git_snapshot(commit, analysis):
     }
 
 
-def extract_git_snapshots(project_path):
+def extract_git_snapshots(project_path, max_commits=None):
     project_path = os.path.realpath(os.path.abspath(project_path))
     repo_root = get_repo_root(project_path)
     relative_project_path = os.path.relpath(project_path, repo_root)
     if relative_project_path == ".":
         relative_project_path = ""
 
-    commits = get_commit_history(repo_root)
+    commits = get_commit_history(repo_root, max_commits=max_commits)
     snapshots = []
     temp_root = tempfile.mkdtemp(prefix="architect-git-")
 
     try:
         clone_path = os.path.join(temp_root, "repo")
-        subprocess.run(
-            ["git", "clone", "--quiet", "--no-checkout", repo_root, clone_path],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        run_git_command(None, ["clone", "--quiet", "--no-checkout", "--template=", repo_root, clone_path])
 
         for commit in commits:
-            subprocess.run(
-                ["git", "-C", clone_path, "checkout", "--quiet", "--detach", commit["commit_hash"]],
-                capture_output=True,
-                text=True,
-                check=True,
+            run_git_command(
+                clone_path,
+                ["checkout", "--quiet", "--detach", commit["commit_hash"]],
             )
 
             analysis_path = os.path.join(clone_path, relative_project_path) if relative_project_path else clone_path

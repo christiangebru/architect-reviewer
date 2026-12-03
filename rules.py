@@ -1,14 +1,12 @@
+# Fallback templates only. Runtime analysis infers architecture from the
+# observed dependency graph and folder/filename roles, not from these names.
+
 RULES = {
-    "required_dirs": ["services", "routes", "models"],
-
-    "forbidden_files": ["main_logic.py"],
-
-    "no_root_logic_files": ["utils.py"],
-
-    # NEW: architecture dependency rules
     "layer_rules": {
-        "routes": ["services"],      # routes can only import services
-        "services": ["models"],      # services can only import models
-        "models": []                 # models must not import anything internal
+        "presentation": ["application", "domain", "shared"],
+        "application": ["domain", "data", "shared"],
+        "domain": ["shared"],
+        "data": ["domain", "shared"],
+        "shared": ["shared"],
     }
 }

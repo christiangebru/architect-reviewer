@@ -1,116 +1,22 @@
 from collections import defaultdict
 
-from rules import RULES
-from core.adaptive import detect_project_architecture_type, generate_rules_from_architecture
-from core.config import PROJECT_ROOT, SEVERITY_WEIGHTS
-from core.rules_shared import layer_violation_weight
+from analyzers.findings import findings_to_issues, generate_findings
+from analyzers.inference import infer_architecture_model
+from core.baseline import architecture_type_from_baseline, build_architecture_baseline
+from core.config import ANALYZER_VERSION, PROJECT_ROOT, SEVERITY_WEIGHTS, SKIP_DIRS
+from core.incremental import finalize_incremental_index
+from core.layers import get_layer, refine_relationship_clusters
+from core.prioritization import build_file_risk_ranking, rank_architecture_issues
+from core.refactor_intelligence import generate_refactor_recommendations
+from core.scope import build_analysis_scope
 from graph.dependencies import (
-    build_dependency_graph,
     build_graph,
-    build_module_index,
+    build_project_index,
     detect_cycles,
     detect_indirect_dependencies,
     dependency_graph_edges,
     find_hotspot_files,
-    get_layer,
-    resolve_import_to_file,
 )
-
-
-def get_imported_layer(import_name, rules=None):
-    active_rules = rules or RULES
-    for layer_name in active_rules.get("layer_rules", {}):
-        if layer_name in import_name.split(".") or f"{layer_name}." in import_name:
-            return layer_name
-    for layer_name, aliases in active_rules.get("layer_aliases", {}).items():
-        if set(import_name.split(".")) & set(aliases):
-            return layer_name
-
-    return None
-
-
-def rank_severity(source_layer, imported_layer, rules=None, has_cycle=False, is_hotspot=False):
-    if has_cycle:
-        return "critical"
-    active_rules = rules or RULES
-    allowed_layers = active_rules.get("layer_rules", {}).get(source_layer, [])
-    if imported_layer and imported_layer not in allowed_layers:
-        if not allowed_layers:
-            return "critical"
-        if source_layer == "root" or imported_layer == "root":
-            return "medium"
-        return "high"
-    if source_layer == "models" and imported_layer:
-        return "critical"
-    if source_layer == "routes" and imported_layer == "models":
-        return "high"
-    if source_layer == "services" and imported_layer in {"routes", "services"}:
-        return "high"
-    if source_layer == "root" and imported_layer in {"routes", "services", "models"}:
-        return "medium"
-    if is_hotspot:
-        return "medium"
-    return "low"
-
-
-def analyze_issue(file, imp, layer, imported_layer=None, issue_type="layer_violation", has_cycle=False, rules=None):
-    imported_layer = imported_layer or get_imported_layer(imp, rules=rules) or "unknown"
-    severity = rank_severity(layer, imported_layer, rules=rules, has_cycle=has_cycle)
-    explanations = {
-        "critical": (
-            f"{file} is in the {layer} layer but imports {imp} from the {imported_layer} layer. "
-            "This breaks a core architectural boundary and can make lower-level code depend on higher-level application behavior."
-        ),
-        "high": (
-            f"{file} imports {imp}, which crosses from {layer} into {imported_layer} outside the allowed dependency direction. "
-            "This creates tight coupling and makes future changes harder to isolate."
-        ),
-        "medium": f"{file} depends on {imp}. The dependency is outside the preferred layer rules and may increase coupling over time.",
-        "low": f"{file} imports {imp} in a way that should be reviewed for consistency with the project's layering rules.",
-    }
-    fixes = {
-        "critical": (
-            "Invert the dependency immediately: move shared data contracts into models or a neutral module, "
-            "move orchestration into services, and remove imports from lower layers to higher layers."
-        ),
-        "high": (
-            "Route this dependency through the allowed layer. Keep route handlers thin, move business logic into services, "
-            "and expose model access through service functions instead of importing across layers directly."
-        ),
-        "medium": "Introduce a small service or shared utility boundary for this behavior, then update the caller to depend on that boundary.",
-        "low": "Confirm the dependency is intentional. If it is shared behavior, place it in an explicit shared module with a narrow API.",
-    }
-    return {
-        "file": file,
-        "layer": layer,
-        "imported": imp,
-        "imported_layer": imported_layer,
-        "issue_type": issue_type,
-        "severity": severity,
-        "explanation": explanations[severity],
-        "fix": fixes[severity]
-    }
-
-
-def find_layer_violations(dependency_graph, rules=None):
-    active_rules = rules or RULES
-    issues = []
-    module_index = build_module_index(dependency_graph)
-    for rel_path, data in dependency_graph.items():
-        layer = data["layer"]
-        allowed_layers = active_rules.get("layer_rules", {}).get(layer, [])
-        for imp in data["imports"]:
-            resolved_file = resolve_import_to_file(imp, module_index)
-            imported_layer = None
-            imported_display = imp
-            if resolved_file:
-                imported_layer = dependency_graph.get(resolved_file, {}).get("layer")
-                imported_display = resolved_file
-            else:
-                imported_layer = get_imported_layer(imp, rules=active_rules)
-            if imported_layer and imported_layer not in allowed_layers:
-                issues.append(analyze_issue(rel_path, imported_display, layer, imported_layer, rules=active_rules))
-    return issues
 
 
 def count_severities(issues):
@@ -172,59 +78,117 @@ def confidence_penalty(confidence):
     return 30
 
 
-def analyze_project_architecture(project_root=PROJECT_ROOT):
-    architecture_detection = detect_project_architecture_type(project_root)
-    dynamic_rules = generate_rules_from_architecture(architecture_detection)
-    dependency_graph = build_dependency_graph(project_root, rules=dynamic_rules)
-    graph = build_graph(dependency_graph)
-    cycles = detect_cycles(graph)
-    indirect_dependencies = detect_indirect_dependencies(graph)
-    hotspot_files = find_hotspot_files(graph)
-    for hotspot in hotspot_files:
-        hotspot["layer"] = dependency_graph.get(
-            hotspot["file"], {}
-        ).get("layer", get_layer(hotspot["file"], rules=dynamic_rules))
-    issues = find_layer_violations(dependency_graph, rules=dynamic_rules)
-
-    for cycle in cycles:
-        if not cycle:
-            continue
-        cycle_file = cycle[0]
-        cycle_layer = dependency_graph.get(cycle_file, {}).get("layer", get_layer(cycle_file, rules=dynamic_rules))
-        issues.append({
-            "file": cycle_file,
-            "layer": cycle_layer,
-            "imported": " -> ".join(cycle[1:]),
-            "imported_layer": "multiple",
-            "issue_type": "cycle",
-            "severity": "critical",
-            "explanation": (
-                f"{' -> '.join(cycle)} forms a circular dependency. Circular imports make module initialization fragile "
-                "and usually indicate that responsibilities are not clearly separated."
-            ),
-            "fix": (
-                "Break the cycle by extracting shared contracts or helper behavior into a lower-level module, "
-                "then make both sides depend on that module instead of each other."
-            )
-        })
-
-    severity_counts = count_severities(issues)
-    risk_scores = calculate_risk_scores(issues, cycles, indirect_dependencies, hotspot_files, dependency_graph)
-    base_score = calculate_weighted_architecture_score(risk_scores)
-    architecture_confidence = architecture_detection["confidence"]
-    penalty = confidence_penalty(architecture_confidence)
-    score = max(0, base_score - penalty)
+def _subgraph(resolved_graph, analyzed_files):
+    analyzed = set(analyzed_files)
     return {
+        file_path: set(target for target in targets if target in analyzed)
+        for file_path, targets in resolved_graph.items()
+        if file_path in analyzed
+    }
+
+
+def analyze_project_architecture(
+    project_root=PROJECT_ROOT,
+    selected_paths=None,
+    expand_related=True,
+    persist_cache=True,
+    reuse_cache=True,
+):
+    dependency_graph, index_meta = build_project_index(
+        project_root,
+        persist_cache=persist_cache,
+        reuse_cache=reuse_cache,
+    )
+    full_resolved = build_graph(dependency_graph)
+    refine_relationship_clusters(dependency_graph, full_resolved)
+    incremental = finalize_incremental_index(
+        project_root,
+        dependency_graph,
+        full_resolved,
+        index_meta.get("incremental") or {},
+        persist_cache=persist_cache and index_meta.get("persist_cache", True),
+    )
+    inferred = infer_architecture_model(dependency_graph, full_resolved)
+    scope = build_analysis_scope(
+        project_root,
+        dependency_graph,
+        full_resolved,
+        selected_paths=selected_paths,
+        expand_related=expand_related,
+        truncated=index_meta.get("truncated", False),
+        unsupported_files=index_meta.get("unsupported_files", 0),
+    )
+    scope["excluded_directories"] = sorted(SKIP_DIRS)
+    scope["incremental"] = incremental
+
+    analyzed_files = scope["analyzed_files"]
+    analyzed_graph = {path: dependency_graph[path] for path in analyzed_files if path in dependency_graph}
+    resolved_graph = _subgraph(full_resolved, analyzed_files)
+    cycles = detect_cycles(resolved_graph)
+    current_architecture = build_architecture_baseline(
+        project_root,
+        scope,
+        analyzed_graph,
+        resolved_graph,
+        inferred=inferred,
+        cycles=cycles,
+    )
+    inferred["enough_structure"] = current_architecture.get("enough_structure", False)
+    inferred["established_pattern"] = current_architecture.get("summary_path") or ""
+    inferred["confidence"] = current_architecture.get("confidence") or 0
+    architecture_type = architecture_type_from_baseline(current_architecture)
+    detected_layers = [
+        layer["name"]
+        for layer in current_architecture.get("layers") or []
+        if layer.get("role") != "unknown"
+    ]
+    indirect_dependencies = detect_indirect_dependencies(resolved_graph)
+    hotspot_files = find_hotspot_files(resolved_graph)
+    for hotspot in hotspot_files:
+        hotspot["layer"] = analyzed_graph.get(hotspot["file"], {}).get(
+            "layer",
+            get_layer(hotspot["file"]),
+        )
+
+    findings = generate_findings(
+        analyzed_graph,
+        resolved_graph,
+        inferred,
+        cycles,
+        analyzed_files=analyzed_files,
+        baseline=current_architecture,
+    )
+    issues = findings_to_issues(findings)
+    severity_counts = count_severities(issues)
+    risk_scores = calculate_risk_scores(issues, cycles, indirect_dependencies, hotspot_files, analyzed_graph)
+    architecture_confidence = float(current_architecture.get("confidence") or 0)
+    penalty = confidence_penalty(architecture_confidence)
+    base_score = calculate_weighted_architecture_score(risk_scores)
+    score = max(0, base_score - penalty)
+    analysis = {
         "project_root": project_root,
-        "architecture_type": architecture_detection["architecture_type"],
+        "scope": scope,
+        "incremental": incremental,
+        "architecture_type": architecture_type,
         "architecture_confidence": architecture_confidence,
-        "detected_layers": architecture_detection["detected_layers"],
-        "architecture_detection": architecture_detection,
-        "architecture_rules": dynamic_rules,
+        "detected_layers": detected_layers,
+        "inferred_architecture": inferred,
+        "architecture": current_architecture,
+        "established_pattern": current_architecture.get("summary_path") or "",
+        "architecture_rules": {
+            "architecture_type": architecture_type,
+            "layer_rules": {
+                item["source"]: [item["target"]]
+                for item in current_architecture.get("directions") or []
+                if item.get("established")
+            },
+        },
         "low_confidence": architecture_confidence < 0.6,
         "confidence_penalty": penalty,
-        "dependency_graph": dependency_graph,
-        "resolved_graph": {file: sorted(targets) for file, targets in graph.items()},
+        "dependency_graph": analyzed_graph,
+        "full_dependency_graph": dependency_graph,
+        "resolved_graph": {file: sorted(targets) for file, targets in resolved_graph.items()},
+        "findings": findings,
         "issues": issues,
         "cycles": cycles,
         "indirect_dependencies": indirect_dependencies,
@@ -233,8 +197,13 @@ def analyze_project_architecture(project_root=PROJECT_ROOT):
         "base_score": base_score,
         "risk_scores": risk_scores,
         "legacy_score": calculate_architecture_score(issues, cycles, indirect_dependencies),
-        "severity_counts": severity_counts
+        "severity_counts": severity_counts,
+        "analyzer_version": ANALYZER_VERSION,
     }
+    analysis["priority_issues"] = rank_architecture_issues(analysis)
+    analysis["file_risk_ranking"] = build_file_risk_ranking(analysis)
+    analysis["refactor_recommendations"] = generate_refactor_recommendations(analysis)
+    return analysis
 
 
 def format_dependency_edges(edges):

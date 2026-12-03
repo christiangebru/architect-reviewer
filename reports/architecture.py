@@ -89,7 +89,11 @@ def build_prioritized_refactor_plan(issues, cycles, hotspot_files, architecture_
 
 def build_risk_breakdown_by_layer(issues, dependency_graph, rules=None):
     active_rules = rules or RULES
-    layers = sorted(set(active_rules.get("layer_rules", {}).keys()) | {"root"})
+    layers = sorted(
+        set(data.get("layer") for data in dependency_graph.values() if isinstance(data, dict))
+        | set(active_rules.get("layer_rules", {}).keys())
+        | {"root"}
+    )
     breakdown = {}
     for layer in layers:
         layer_files = [file for file, data in dependency_graph.items() if data["layer"] == layer]

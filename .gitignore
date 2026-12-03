@@ -3,3 +3,9 @@ __pycache__/
 *.pyc
 .DS_Store
 snapshots/
+.architect/*
+!.architect/baseline.json
+.test-scratch/
+.architect_repositories.json
+.architect_repositories/
+**/.architect/parse-cache.json

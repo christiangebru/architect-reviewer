@@ -4,6 +4,15 @@ import os
 import sys
 
 from analyzers.architecture import analyze_project_architecture
+from core.baseline import (
+    compare_to_baseline,
+    load_architecture_baseline,
+    resolve_baseline_path,
+    save_architecture_baseline,
+)
+from core.decision_engine import generate_architecture_decisions
+from core.evolution_intelligence import analyze_architecture_evolution
+from core.explainer import attach_explanation_context_to_decisions, generate_architecture_explanation
 from core.git_intelligence import (
     blame_architecture_file,
     build_architecture_timeline,
@@ -11,12 +20,10 @@ from core.git_intelligence import (
     detect_architecture_drift,
     extract_git_snapshots,
 )
-from core.pr_intelligence import (
-    analyze_pr_diff,
-    detect_pr_architecture_regression,
-    generate_pr_architecture_summary,
-)
+from core.github_check import format_github_check, write_github_output
+from core.pr_review import exit_code_for, review_pull_request
 from core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
+from core.stability_intelligence import analyze_architecture_stability
 from reports.architecture import build_architecture_report
 
 
@@ -26,20 +33,186 @@ def print_header(title):
 
 
 def print_issue(issue):
-    print(f"- [{issue.get('severity', 'unknown')}] {issue.get('file')} -> {issue.get('imported')}")
-    explanation = issue.get("explanation")
+    title = issue.get("title") or "{0} -> {1}".format(issue.get("file"), issue.get("imported"))
+    confidence = issue.get("confidence")
+    kind = issue.get("kind")
+    extras = []
+    if kind:
+        extras.append(kind)
+    if confidence is not None:
+        extras.append("{0:.0%} confidence".format(confidence))
+    suffix = " ({0})".format(", ".join(extras)) if extras else ""
+    print("- [{0}] {1}{2}".format(issue.get("severity", "unknown"), title, suffix))
+    problem = issue.get("problem") or issue.get("explanation")
+    if problem:
+        print("  Problem: {0}".format(problem))
+    if issue.get("changed"):
+        print("  Changed: {0}".format(issue["changed"]))
+    established = issue.get("established") or issue.get("established_pattern")
+    if established:
+        print("  Established: {0}".format(established))
+    if issue.get("reason"):
+        print("  Reason: {0}".format(issue["reason"]))
+    evidence = issue.get("evidence") or []
+    if evidence:
+        print("  Evidence: {0}".format("; ".join(evidence)))
+    affected = issue.get("affected_files") or []
+    if affected:
+        print("  Affected files: {0}".format(", ".join(affected[:8])))
+    if issue.get("why_it_matters") and issue.get("why_it_matters") != issue.get("reason"):
+        print("  Why this matters: {0}".format(issue["why_it_matters"]))
     fix = issue.get("fix")
-    if explanation:
-        print(f"  Reason: {explanation}")
     if fix:
-        print(f"  Fix: {fix}")
+        print("  Fix: {0}".format(fix))
+
+
+def print_architecture(baseline):
+    if not baseline:
+        return
+    print("\nArchitecture:")
+    print("Classification: {0}".format(baseline.get("classification", "insufficient")))
+    print("Confidence: {0:.2f}".format(float(baseline.get("confidence") or 0)))
+    if baseline.get("summary_path"):
+        print("Dependency direction: {0}".format(baseline["summary_path"]))
+    if not baseline.get("enough_structure"):
+        for note in baseline.get("notes") or []:
+            print("Note: {0}".format(note))
+        return
+
+    layers = baseline.get("layers") or []
+    known = [layer for layer in layers if layer.get("role") != "unknown"]
+    if known:
+        print("\nLayers:")
+        for layer in known:
+            print(
+                "- {0} ({1}, {2}, {3:.0%} confidence)".format(
+                    layer["name"],
+                    layer.get("role"),
+                    layer.get("classification"),
+                    float(layer.get("confidence") or 0),
+                )
+            )
+            for detail in (layer.get("evidence") or [])[:2]:
+                text = detail.get("detail") if isinstance(detail, dict) else detail
+                print("    Evidence: {0}".format(text))
+
+    directions = [item for item in baseline.get("directions") or [] if item.get("count")]
+    if directions:
+        print("\nObserved directions:")
+        for item in directions[:12]:
+            mark = "established" if item.get("established") else "observed"
+            print(
+                "- {0} -> {1} ({2}, {3} edge(s))".format(
+                    item["source"], item["target"], mark, item.get("count", 0)
+                )
+            )
+
+    patterns = baseline.get("patterns") or []
+    if patterns:
+        print("\nPatterns:")
+        for pattern in patterns:
+            print(
+                "- {0} ({1}, {2:.0%} confidence)".format(
+                    pattern.get("name"),
+                    pattern.get("classification"),
+                    float(pattern.get("confidence") or 0),
+                )
+            )
+            for detail in (pattern.get("evidence") or [])[:3]:
+                text = detail.get("detail") if isinstance(detail, dict) else detail
+                print("    Evidence: {0}".format(text))
+
+
+def print_review(comparison):
+    print_header("Architecture Review")
+    print("Comparing current analysis against the saved baseline.")
+    print(comparison.get("summary") or "No comparison summary.")
+    if comparison.get("analyzer_version_mismatch"):
+        print(
+            "Note: baseline analyzer {0} differs from current {1}.".format(
+                comparison.get("baseline_analyzer_version"),
+                comparison.get("current_analyzer_version"),
+            )
+        )
+    if comparison.get("baseline_summary_path"):
+        print("Established: {0}".format(comparison["baseline_summary_path"]))
+    if comparison.get("current_summary_path"):
+        print("Current: {0}".format(comparison["current_summary_path"]))
+    print(
+        "Changes: +{0} dependencies, -{1} dependencies, +{2} cycles, -{3} cycles".format(
+            len(comparison.get("added_dependencies") or []),
+            len(comparison.get("removed_dependencies") or []),
+            len(comparison.get("new_cycles") or []),
+            len(comparison.get("resolved_cycles") or []),
+        )
+    )
+    incremental = comparison.get("incremental") or {}
+    if incremental:
+        print_incremental(incremental)
+    drift = comparison.get("drift") or []
+    if not drift:
+        print("\nNo architectural drift findings.")
+        return
+    print("\nDrift findings:")
+    for item in drift:
+        print_issue(item)
+
+
+def print_incremental(incremental):
+    if not incremental:
+        return
+    print("\nIncremental analysis:")
+    print("Discovered: {0}".format(incremental.get("discovered", 0)))
+    print("Unchanged: {0}".format(incremental.get("reused", 0)))
+    print("Changed: {0}".format(incremental.get("changed", 0)))
+    print("Added: {0}".format(incremental.get("added", 0)))
+    print("Deleted: {0}".format(incremental.get("deleted", 0)))
+    print("Parsed: {0}".format(incremental.get("parsed", 0)))
+    print("Reused: {0}".format(incremental.get("reused", 0)))
+    if incremental.get("invalidated"):
+        print("Reevaluated relationships: {0}".format(incremental.get("invalidated", 0)))
+    if incremental.get("cache_used"):
+        print("Parse cache: used")
+    else:
+        print("Parse cache: {0}".format(incremental.get("cache_reason") or "not used"))
+
+
+def print_scope(scope):
+    if not scope:
+        return
+    print("\nAnalysis scope:")
+    print("Mode: {0}".format(scope.get("selection_mode", "repository")))
+    print("Indexed files: {0}".format(scope.get("indexed_file_count", 0)))
+    print("Analyzed files: {0}".format(scope.get("analyzed_file_count", 0)))
+    languages = scope.get("languages") or {}
+    if languages:
+        print("Languages: {0}".format(", ".join("{0} {1}".format(name, count) for name, count in sorted(languages.items()))))
+    if scope.get("selected_files"):
+        print("Selected: {0}".format(", ".join(scope["selected_files"][:20])))
+    if scope.get("expanded_files"):
+        print("Expanded from dependencies: {0}".format(", ".join(scope["expanded_files"][:20])))
+    if scope.get("missing_paths"):
+        print("Missing selection: {0}".format(", ".join(scope["missing_paths"])))
+    if scope.get("truncated"):
+        print("Note: file indexing was truncated at the analyzer limit.")
+    if scope.get("unsupported_files"):
+        print("Unsupported source files skipped: {0}".format(scope["unsupported_files"]))
+    if scope.get("parse_errors"):
+        print("Parse errors: {0}".format(scope["parse_errors"]))
+    excluded = scope.get("excluded_directories") or []
+    if excluded:
+        print("Excluded: {0}".format(", ".join(excluded[:12])))
+    print_incremental(scope.get("incremental"))
 
 
 def print_analysis(analysis):
     print_header("Architecture Analysis")
+    print("Current analysis of the selected code. This command does not update the saved baseline.")
     print(f"Project: {analysis['project_root']}")
     print(f"Architecture Type: {analysis.get('architecture_type', 'unknown')}")
     print(f"Confidence: {analysis.get('architecture_confidence', 0):.2f}")
+    if analysis.get("established_pattern"):
+        print(f"Detected architecture: {analysis['established_pattern']}")
     if analysis.get("low_confidence"):
         print(f"Confidence Status: low confidence (-{analysis.get('confidence_penalty', 0)} score penalty)")
     print(f"Architecture score: {analysis['score']}/100")
@@ -54,10 +227,13 @@ def print_analysis(analysis):
     print(f"Cycles: {len(analysis['cycles'])}")
     print(f"Indirect dependency chains: {len(analysis['indirect_dependencies'])}")
     print(f"Hotspots: {len(analysis['hotspot_files'])}")
+    print_scope(analysis.get("scope"))
+    print_architecture(analysis.get("architecture"))
 
-    if analysis["issues"]:
-        print("\nTop issues:")
-        for issue in analysis["issues"][:10]:
+    findings = analysis.get("findings") or analysis.get("issues") or []
+    if findings:
+        print("\nFindings:")
+        for issue in findings[:15]:
             print_issue(issue)
 
     if analysis["cycles"]:
@@ -69,6 +245,20 @@ def print_analysis(analysis):
         print("\nHotspots:")
         for hotspot in analysis["hotspot_files"][:10]:
             print(f"- {hotspot['file']} ({hotspot['dependency_count']} dependents)")
+
+    if analysis.get("file_risk_ranking"):
+        print("\nTop Architectural Risks:")
+        for index, file_risk in enumerate(analysis["file_risk_ranking"][:10], start=1):
+            print(f"{index}. {file_risk['file']} ({file_risk['risk_score']})")
+            if file_risk.get("reasons"):
+                print(f"   Reasons: {', '.join(file_risk['reasons'])}")
+
+    if analysis.get("refactor_recommendations"):
+        print("\nRecommended Refactors:")
+        for recommendation in analysis["refactor_recommendations"][:5]:
+            print(f"- {recommendation['title']}")
+            print(f"  Impact: {recommendation.get('impact', 'medium').title()}")
+            print(f"  Benefit: {recommendation['expected_benefit']}")
 
 
 def print_report(report):
@@ -244,51 +434,240 @@ def print_architecture_blame(result):
             print(f"  {reason}")
 
 
-def print_pr_check(pr_analysis, regression, summary):
-    print_header("PR Architecture Check")
-    print(f"Base: {pr_analysis['base_branch']}")
-    print(f"Head: {pr_analysis['head_branch']}")
-    print(f"Changed project files: {len(pr_analysis['changed_project_files'])}")
-    print(
-        f"Architecture score: {pr_analysis['baseline_score']} -> {pr_analysis['pr_score']} "
-        f"({pr_analysis['score_delta']:+})"
-    )
-    print(f"Risk level: {pr_analysis['risk_level']}")
-    print(f"Recommendation: {pr_analysis['recommendation']}")
-    print(f"Verdict: {summary['merge_safety_verdict']}")
+def print_pr_review(result):
+    print(format_github_check(result).rstrip())
+    print("")
+    print("Status: {0}".format(result.get("status") or "ERROR"))
+    if result.get("base_sha") or result.get("base_ref"):
+        print("Base: {0}".format(result.get("base_sha") or result.get("base_ref")))
+    if result.get("head_sha") or result.get("head_ref"):
+        print("Head: {0}".format(result.get("head_sha") or result.get("head_ref")))
+    if result.get("baseline_source"):
+        print("Baseline source: {0}".format(result["baseline_source"]))
+    if result.get("baseline_location"):
+        print("Baseline location: {0}".format(result["baseline_location"]))
+    if result.get("comparison_mode") == "base_tree":
+        print("Compared against: base tree (only changes introduced by this PR count)")
+    elif result.get("comparison_mode") == "baseline_snapshot":
+        print("Compared against: saved baseline edges (base tree could not be analyzed)")
+        if result.get("base_analysis_error"):
+            print("Base analysis error: {0}".format(result["base_analysis_error"]))
+    renamed = result.get("renamed_files") or []
+    if renamed:
+        print("Renamed files: {0}".format(len(renamed)))
+    if result.get("working_tree_dirty"):
+        print("Note: working tree has uncommitted changes; analysis used the current files.")
+    incremental = result.get("incremental") or {}
+    if incremental:
+        print_incremental(incremental)
+    changed = result.get("changed_files") or []
+    if changed:
+        print("\nChanged files: {0}".format(len(changed)))
+        for path in changed[:20]:
+            print("- {0}".format(path))
+    if result.get("error"):
+        print("\nError: {0}".format(result["error"]))
 
-    if regression["reasons"]:
-        print("\nRegression reasons:")
-        for reason in regression["reasons"]:
-            print(f"- {reason}")
 
-    print("\nDiff impact:")
-    print(f"- New cycles: {len(pr_analysis['new_cycles'])}")
-    print(f"- Resolved cycles: {len(pr_analysis['resolved_cycles'])}")
-    print(f"- New layer violations: {len(pr_analysis['new_layer_violations'])}")
-    print(f"- Removed violations: {len(pr_analysis['removed_violations'])}")
-    print(f"- Added dependencies: {len(pr_analysis['added_dependencies'])}")
-    print(f"- Removed dependencies: {len(pr_analysis['removed_dependencies'])}")
+def print_evolution_report(evolution):
+    print_header("Architecture Evolution Report")
+    print(f"Trend: {evolution['trend']}")
+    print(f"Stability Score: {evolution['stability_score']}/100")
 
-    if summary["files_responsible_for_risk"]:
-        print("\nRisk files:")
-        for file in summary["files_responsible_for_risk"]:
-            print(f"- {file}")
+    timeline = evolution.get("architecture_timeline", [])
+    if timeline:
+        first = timeline[0]
+        last = timeline[-1]
+        print(
+            f"Score: {first['architecture_score']} -> {last['architecture_score']} "
+            f"({last['architecture_score'] - first['architecture_score']:+})"
+        )
+        print(f"Commits analyzed: {len(timeline)}")
 
-    if summary["suggested_fixes"]:
-        print("\nSuggested fixes:")
-        for fix in summary["suggested_fixes"]:
-            print(f"- {fix}")
+    if evolution.get("drift_events"):
+        print("\nMajor Drift Events:")
+        for event in evolution["drift_events"][:10]:
+            print(f"- [{event['severity']}] {event['event']} at {short_commit(event['commit'])}")
+            if event.get("details"):
+                print(f"  {event['details']}")
+
+    if evolution.get("degrading_subsystems"):
+        print("\nHighest-Risk Subsystems:")
+        for index, subsystem in enumerate(evolution["degrading_subsystems"][:5], start=1):
+            print(f"{index}. {subsystem['subsystem']} ({subsystem['trend']}, risk delta {subsystem['risk_delta']:+})")
+    elif evolution.get("subsystem_health"):
+        print("\nHighest-Risk Subsystems:")
+        ranked = sorted(
+            evolution["subsystem_health"].items(),
+            key=lambda item: (-item[1].get("risk_delta", 0), item[0]),
+        )
+        for index, (subsystem, data) in enumerate(ranked[:5], start=1):
+            print(f"{index}. {subsystem} ({data['trend']}, risk delta {data['risk_delta']:+})")
+
+    if evolution.get("repeat_offenders"):
+        print("\nRepeat Offenders:")
+        for index, offender in enumerate(evolution["repeat_offenders"][:10], start=1):
+            print(f"{index}. {offender['file']} ({offender['offender_score']})")
+            if offender.get("reasons"):
+                print(f"   Reasons: {', '.join(offender['reasons'])}")
+
+    if evolution.get("root_causes"):
+        print("\nRoot Cause Signals:")
+        for insight in evolution["root_causes"]:
+            print(f"- {insight}")
+
+
+def print_stability_report(stability):
+    print_header("Architecture Stability Report")
+    print(f"Stability Score: {stability['stability_score']}/100")
+    print(f"Commits analyzed: {stability.get('commit_count', 0)}")
+
+    if stability.get("volatile_files"):
+        print("\nMost Volatile Files:")
+        for index, item in enumerate(stability["volatile_files"][:10], start=1):
+            print(f"{index}. {item['file']} ({item['volatility_score']})")
+            if item.get("reasons"):
+                print(f"   Reasons: {', '.join(item['reasons'])}")
+
+    if stability.get("fragile_subsystems"):
+        print("\nFragile Subsystems:")
+        for index, item in enumerate(stability["fragile_subsystems"][:5], start=1):
+            print(f"{index}. {item['subsystem']} ({item['fragility_score']}, {item['trend']})")
+
+    if stability.get("blast_radius_ranking"):
+        print("\nLargest Blast Radius:")
+        for index, item in enumerate(stability["blast_radius_ranking"][:10], start=1):
+            print(f"{index}. {item['file']} ({item['blast_radius']}, {item['blast_radius_score']})")
+
+    if stability.get("governance_insights"):
+        print("\nGovernance Insights:")
+        for insight in stability["governance_insights"]:
+            print(f"- {insight}")
+
+
+def print_decision_report(report):
+    print_header("ARCHITECTURE DECISION REPORT")
+
+    decisions = report.get("decisions", [])
+    summary = report.get("executive_summary", {})
+    impact = report.get("impact_overview", {})
+
+    if decisions:
+        print("\nTop Actions:")
+        for index, decision in enumerate(decisions[:10], start=1):
+            print(f"{index}. {decision['action']} ({decision['priority_score']})")
+            print(f"   Impact: {decision['impact_level'].title()} | Effort: {decision['effort_estimate'].title()}")
+            if decision.get("affected_files"):
+                print(f"   Files: {', '.join(decision['affected_files'][:5])}")
+            if decision.get("source_signals"):
+                print(f"   Signals: {', '.join(decision['source_signals'])}")
+            context = decision.get("explanation_context", {})
+            if context.get("why_it_matters"):
+                print(f"   Why: {context['why_it_matters']}")
+
+    print("\nImpact Overview:")
+    print(f"- High impact: {impact.get('high', 0)}")
+    print(f"- Medium impact: {impact.get('medium', 0)}")
+    print(f"- Low impact: {impact.get('low', 0)}")
+
+    if report.get("key_risks"):
+        print("\nKey Risks:")
+        for risk in report["key_risks"]:
+            print(f"- {risk}")
+
+    print("\nExecutive Summary:")
+    health = summary.get("current_architecture_health", {})
+    if health:
+        print(f"- Current health: {health.get('score', 0)}/100 architecture, {health.get('stability_score', 0)}/100 stability")
+    if summary.get("main_structural_weakness"):
+        print(f"- Main structural weakness: {summary['main_structural_weakness']}")
+    if summary.get("overall_trajectory"):
+        print(f"- Overall trajectory: {summary['overall_trajectory']}")
+    for action in summary.get("top_3_recommended_actions", []):
+        print(f"- Recommended: {action}")
+
+
+def print_architecture_explanation(explanation):
+    print_header("ARCHITECTURE EXPLANATION")
+
+    print("\nSystem Overview:")
+    print(explanation["architecture_summary"])
+
+    if explanation.get("key_subsystems"):
+        print("\nSubsystem Breakdown:")
+        for subsystem in explanation["key_subsystems"][:8]:
+            print(f"- {subsystem['subsystem']}/ ({subsystem['risk_level']} risk)")
+            print(f"  {subsystem['story']}")
+
+    if explanation.get("core_patterns"):
+        print("\nKey Architectural Issues:")
+        for pattern in explanation["core_patterns"]:
+            print(f"- {pattern['name']}: {pattern['explanation']}")
+
+    if explanation.get("coupling_explanation"):
+        print("\nDependency Narrative:")
+        print(explanation.get("dependency_narrative", ""))
+        for item in explanation["coupling_explanation"][:8]:
+            print(f"- {item['explanation']}")
+
+    if explanation.get("risk_narrative"):
+        print("\nRisk Narrative:")
+        print(explanation["risk_narrative"])
 
 
 def command_analyze(args):
-    analysis = analyze_project_architecture(args.path)
+    analysis = analyze_project_architecture(
+        args.path,
+        selected_paths=args.select or None,
+        expand_related=not args.no_expand,
+    )
     print_analysis(analysis)
     return 0
 
 
+def command_baseline(args):
+    analysis = analyze_project_architecture(
+        args.path,
+        selected_paths=args.select or None,
+        expand_related=not args.no_expand,
+    )
+    baseline = analysis.get("architecture")
+    if not baseline:
+        print("Error: analysis did not produce an architecture baseline.", file=sys.stderr)
+        return 1
+    destination = save_architecture_baseline(baseline, destination=args.output)
+    print_header("Architecture Baseline Saved")
+    print("File: {0}".format(destination))
+    print_scope(analysis.get("scope"))
+    print_architecture(baseline)
+    return 0
+
+
+def command_review(args):
+    analysis = analyze_project_architecture(
+        args.path,
+        selected_paths=args.select or None,
+        expand_related=not args.no_expand,
+    )
+    baseline_path = resolve_baseline_path(args.path, args.against)
+    try:
+        baseline = load_architecture_baseline(baseline_path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print("Error: could not load baseline {0}: {1}".format(baseline_path, exc), file=sys.stderr)
+        return 1
+    comparison = compare_to_baseline(baseline, analysis)
+    comparison["baseline_path"] = baseline_path
+    comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
+    print_review(comparison)
+    return 2 if comparison.get("drift") else 0
+
+
 def command_report(args):
-    analysis = analyze_project_architecture(args.path)
+    analysis = analyze_project_architecture(
+        args.path,
+        selected_paths=getattr(args, "select", None) or None,
+        expand_related=not getattr(args, "no_expand", False),
+    )
     report = build_architecture_report(analysis)
     print_report(report)
     return 0
@@ -324,15 +703,42 @@ def command_blame_architecture(args):
 
 
 def command_pr_check(args):
-    pr_analysis = analyze_pr_diff(args.base_branch, args.head_branch, args.path)
-    regression = detect_pr_architecture_regression(pr_analysis)
-    summary = generate_pr_architecture_summary(pr_analysis)
-    print_pr_check(pr_analysis, regression, summary)
+    result = review_pull_request(
+        getattr(args, "path", ".") or ".",
+        args.base_branch,
+        args.head_branch,
+        baseline_path=getattr(args, "against", None),
+    )
+    print_pr_review(result)
+    if os.environ.get("GITHUB_ACTIONS") or os.environ.get("GITHUB_STEP_SUMMARY"):
+        write_github_output(result)
+    return exit_code_for(result)
 
-    if pr_analysis["recommendation"] == "block":
-        return 2
-    if pr_analysis["recommendation"] == "warn":
-        return 1
+
+def command_evolution(args):
+    snapshots = extract_git_snapshots(args.path)
+    evolution = analyze_architecture_evolution(snapshots)
+    print_evolution_report(evolution)
+    return 0
+
+
+def command_stability(args):
+    stability = analyze_architecture_stability(args.path)
+    print_stability_report(stability)
+    return 0
+
+
+def command_decisions(args):
+    report = generate_architecture_decisions(args.path)
+    explanation = generate_architecture_explanation(args.path)
+    report = attach_explanation_context_to_decisions(report, explanation)
+    print_decision_report(report)
+    return 0
+
+
+def command_explain(args):
+    explanation = generate_architecture_explanation(args.path)
+    print_architecture_explanation(explanation)
     return 0
 
 
@@ -340,12 +746,39 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="architect", description="Architect Drift Reviewer CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    analyze_parser = subparsers.add_parser("analyze", help="Run full architecture analysis on a project path")
+    analyze_parser = subparsers.add_parser("analyze", help="Analyze current code. Does not update the saved baseline.")
     analyze_parser.add_argument("path")
+    analyze_parser.add_argument(
+        "--select",
+        nargs="+",
+        default=None,
+        help="Limit analysis to files or directories inside the project. Related imports are expanded unless --no-expand is set.",
+    )
+    analyze_parser.add_argument(
+        "--no-expand",
+        action="store_true",
+        help="Do not add imported/related files to a --select analysis.",
+    )
     analyze_parser.set_defaults(func=command_analyze)
+
+    baseline_parser = subparsers.add_parser("baseline", help="Save the current architecture as the accepted baseline")
+    baseline_parser.add_argument("path")
+    baseline_parser.add_argument("--select", nargs="+", default=None)
+    baseline_parser.add_argument("--no-expand", action="store_true")
+    baseline_parser.add_argument("--output", help="Baseline JSON path (default: <project>/.architect/baseline.json)")
+    baseline_parser.set_defaults(func=command_baseline)
+
+    review_parser = subparsers.add_parser("review", help="Compare current analysis against a saved architecture baseline")
+    review_parser.add_argument("path")
+    review_parser.add_argument("--select", nargs="+", default=None)
+    review_parser.add_argument("--no-expand", action="store_true")
+    review_parser.add_argument("--against", help="Baseline JSON path (default: <project>/.architect/baseline.json)")
+    review_parser.set_defaults(func=command_review)
 
     report_parser = subparsers.add_parser("report", help="Print a terminal architecture report")
     report_parser.add_argument("path")
+    report_parser.add_argument("--select", nargs="+", default=None)
+    report_parser.add_argument("--no-expand", action="store_true")
     report_parser.set_defaults(func=command_report)
 
     compare_parser = subparsers.add_parser("compare", help="Compare two snapshots or two directories")
@@ -361,19 +794,46 @@ def build_parser():
     history_parser.add_argument("path")
     history_parser.set_defaults(func=command_history)
 
+    evolution_parser = subparsers.add_parser("evolution", help="Explain architecture evolution across git history")
+    evolution_parser.add_argument("path")
+    evolution_parser.set_defaults(func=command_evolution)
+
+    stability_parser = subparsers.add_parser("stability", help="Show architecture ownership and stability intelligence")
+    stability_parser.add_argument("path")
+    stability_parser.set_defaults(func=command_stability)
+
+    decisions_parser = subparsers.add_parser("decisions", help="Show unified architecture decision report")
+    decisions_parser.add_argument("path")
+    decisions_parser.set_defaults(func=command_decisions)
+
+    explain_parser = subparsers.add_parser("explain", help="Explain how a project architecture is structured")
+    explain_parser.add_argument("path")
+    explain_parser.set_defaults(func=command_explain)
+
     blame_parser = subparsers.add_parser("blame-architecture", help="Show commits that degraded a file/module")
     blame_parser.add_argument("file")
     blame_parser.set_defaults(func=command_blame_architecture)
 
-    pr_check_parser = subparsers.add_parser("pr-check", help="Run CI architecture gate for a pull request diff")
+    pr_check_parser = subparsers.add_parser(
+        "pr-check",
+        help="Review HEAD against the accepted architecture baseline for a pull request",
+    )
     pr_check_parser.add_argument("base_branch")
-    pr_check_parser.add_argument("head_branch")
+    pr_check_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_check_parser.add_argument(
         "--path",
         default=".",
         help="Project path inside the git repository to analyze (default: current directory)",
     )
+    pr_check_parser.add_argument("--against", help="Baseline JSON path (default: base ref .architect/baseline.json)")
     pr_check_parser.set_defaults(func=command_pr_check)
+
+    pr_review_parser = subparsers.add_parser("pr-review", help="Same as pr-check: compare a PR against the accepted baseline")
+    pr_review_parser.add_argument("base_branch")
+    pr_review_parser.add_argument("head_branch", nargs="?", default="HEAD")
+    pr_review_parser.add_argument("--path", default=".")
+    pr_review_parser.add_argument("--against", default=None)
+    pr_review_parser.set_defaults(func=command_pr_check)
 
     return parser
 

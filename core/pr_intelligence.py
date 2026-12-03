@@ -1,10 +1,15 @@
+"""Legacy snapshot-score PR comparison.
+
+The CI and CLI path is core.pr_review.review_pull_request, which compares
+the current checkout against ArchitectureBaseline. This module is kept for
+older snapshot-based reports and is not used by GitHub checks.
+"""
 import os
 import shutil
-import subprocess
 import tempfile
 
 from analyzers.architecture import analyze_project_architecture
-from core.git_intelligence import get_repo_root, run_git
+from core.git_intelligence import get_repo_root, run_git, run_git_command
 from core.rules_shared import classify_architecture_change, recommendation_from_risk
 from core.snapshots import compare_snapshot_data, snapshot_from_analysis
 
@@ -17,18 +22,8 @@ def get_changed_files(base_branch, head_branch, repo_path):
 def checkout_and_analyze(repo_root, ref, relative_project_path, temp_root, label):
     safe_ref = ref.replace("/", "_").replace(":", "_")
     clone_path = os.path.join(temp_root, f"{label}-{safe_ref}")
-    subprocess.run(
-        ["git", "clone", "--quiet", "--no-checkout", repo_root, clone_path],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    subprocess.run(
-        ["git", "-C", clone_path, "checkout", "--quiet", "--detach", ref],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    run_git_command(None, ["clone", "--quiet", "--no-checkout", "--template=", repo_root, clone_path])
+    run_git_command(clone_path, ["checkout", "--quiet", "--detach", ref])
     analysis_path = os.path.join(clone_path, relative_project_path) if relative_project_path else clone_path
     return analyze_project_architecture(analysis_path)
 
