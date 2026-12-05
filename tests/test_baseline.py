@@ -266,6 +266,17 @@ except ImportError:
 
 @unittest.skipUnless(HAS_FASTAPI, "web UI tests need the optional fastapi dependency")
 class FastAPIBaselineTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the web UI's repository registry out of the working directory.
+        from unittest import mock
+        import adre.core.repositories as repositories
+
+        state = tempfile.mkdtemp(prefix="adre-web-state-")
+        self.addCleanup(shutil.rmtree, state, True)
+        patch = mock.patch.object(repositories, "REGISTRY_FILE", os.path.join(state, "registry.json"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_dashboard_renders_architecture_panel(self):
         from adre.web import dashboard
 

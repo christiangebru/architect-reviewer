@@ -7,12 +7,7 @@ from contextlib import redirect_stdout
 from adre.analyzers.architecture import analyze_project_architecture
 from adre import __version__
 from adre.core.config import ANALYZER_VERSION
-from adre.core.declared import load_declared
-from adre.core.accepted import accepted_fail_on_stale, apply_accepted, load_accepted, stale_accepted_rules
 from adre.core.baseline import (
-    compare_to_baseline,
-    load_architecture_baseline,
-    resolve_baseline_path,
     save_architecture_baseline,
 )
 from adre.core.decision_engine import generate_architecture_decisions
@@ -25,6 +20,7 @@ from adre.core.git_intelligence import (
     detect_architecture_drift,
     extract_git_snapshots,
 )
+from adre.core.review import review_working_tree
 from adre.core.github_check import format_github_check, write_github_output, write_step_outputs
 from adre.core.sarif import write_sarif
 from adre.core.pr_review import exit_code_for, review_pull_request
@@ -665,43 +661,17 @@ def command_baseline(args):
 
 
 def command_review(args):
-    analysis = analyze_project_architecture(
+    result = review_working_tree(
         args.path,
+        baseline_path=args.against,
         selected_paths=args.select or None,
         expand_related=not args.no_expand,
     )
-    baseline_path = resolve_baseline_path(args.path, args.against)
-    try:
-        declared = load_declared(args.path)
-    except ValueError as exc:
-        print("Error: {0}".format(exc), file=sys.stderr)
+    if result["status"] != "ok":
+        print("Error: {0}".format(result["error"]), file=sys.stderr)
         return 1
-    if declared is not None and not args.against and not os.path.isfile(baseline_path):
-        # Rules-only mode: every current dependency is checked against the
-        # declared architecture.
-        baseline = {"enough_structure": False, "layers": [], "scope": {}, "dependencies": [], "cycles": []}
-    else:
-        try:
-            baseline = load_architecture_baseline(baseline_path)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print("Error: could not load baseline {0}: {1}".format(baseline_path, exc), file=sys.stderr)
-            return 1
-    comparison = compare_to_baseline(baseline, analysis, declared=declared)
-    try:
-        accepted_rules = load_accepted(args.path)
-    except ValueError as exc:
-        print("Error: {0}".format(exc), file=sys.stderr)
-        return 1
-    comparison["drift"], comparison["accepted_drift"] = apply_accepted(comparison.get("drift"), accepted_rules)
-    comparison["stale_accepted"] = stale_accepted_rules(accepted_rules, analysis)
-    comparison["baseline_path"] = baseline_path
-    comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
-    print_review(comparison)
-    if comparison.get("drift"):
-        return 2
-    if comparison["stale_accepted"] and accepted_fail_on_stale(args.path):
-        return 2
-    return 0
+    print_review(result["comparison"])
+    return result["exit_code"]
 
 
 def command_report(args):
@@ -813,7 +783,18 @@ def command_web(args):
             file=sys.stderr,
         )
         return 1
-    uvicorn.run(app, host=args.host, port=args.port)
+    host = (args.host or "127.0.0.1").strip()
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            "Warning: binding to {0} exposes the web UI beyond this machine. It can save files, "
+            "clone repositories and open your editor; only do this on a trusted network.".format(host),
+            file=sys.stderr,
+        )
+        if host not in {"0.0.0.0", "::"}:
+            # Let requests addressed to that host name through the Host check.
+            existing = os.environ.get("ADRE_WEB_ALLOWED_HOSTS", "")
+            os.environ["ADRE_WEB_ALLOWED_HOSTS"] = ",".join(item for item in (existing, host) if item)
+    uvicorn.run(app, host=host, port=args.port)
     return 0
 
 
