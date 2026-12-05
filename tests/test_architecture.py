@@ -157,7 +157,7 @@ class ArchitectureFixtureTests(unittest.TestCase):
         self.assertEqual(analysis["scope"]["analyzed_files"], selected)
 
     def test_temp_directory_with_no_files(self):
-        temp = tempfile.mkdtemp(prefix="architect-empty-")
+        temp = tempfile.mkdtemp(prefix="adre-empty-")
         try:
             analysis = analyze_project_architecture(temp)
             self.assertEqual(analysis["dependency_graph"], {})

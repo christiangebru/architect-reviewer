@@ -9,19 +9,19 @@ def _accepted_lines(result):
     if result.get("accepted_file_changed"):
         lines.extend([
             "",
-            "> **Note:** this pull request changes `.architect/accepted.json`. "
+            "> **Note:** this pull request changes `.adre/accepted.json`. "
             "Review the accepted exceptions below.",
         ])
     if result.get("declared_file_changed"):
         lines.extend([
             "",
-            "> **Note:** this pull request changes `.architect/architecture.json`. "
+            "> **Note:** this pull request changes `.adre/architecture.json`. "
             "Declared rules are read from the base branch, so the change takes effect after merge.",
         ])
     stale = result.get("stale_accepted") or []
     if stale:
         lines.extend(["", "## Stale accepted exceptions ({0})".format(len(stale)), ""])
-        lines.append("These entries in `.architect/accepted.json` no longer match any dependency. Remove them so they cannot hide a future regression:")
+        lines.append("These entries in `.adre/accepted.json` no longer match any dependency. Remove them so they cannot hide a future regression:")
         for rule in stale:
             lines.append("- entry {0}: `{1}` -> `{2}` ({3})".format(rule["index"], rule["from"], rule["to"], rule["reason"]))
     if not accepted:
@@ -41,7 +41,7 @@ def format_github_check(result):
     status = result.get("status") or ERROR
     drift = result.get("drift") or []
     established = result.get("baseline_summary_path") or "not established"
-    lines = ["# Architect Drift Review", ""]
+    lines = ["# ADRE", ""]
 
     if status == PASS:
         lines.extend([
@@ -119,7 +119,7 @@ def format_github_check(result):
             lines.append("**Files:** {0}".format(", ".join("`{0}`".format(name) for name in affected[:8])))
         lines.append("")
     lines.append(
-        "To accept an intentional crossing, add an entry with a reason to `.architect/accepted.json`."
+        "To accept an intentional crossing, add an entry with a reason to `.adre/accepted.json`."
     )
     lines.extend(_accepted_lines(result))
     return "\n".join(lines).strip() + "\n"

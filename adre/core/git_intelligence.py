@@ -91,7 +91,7 @@ def extract_git_snapshots(project_path, max_commits=None):
 
     commits = get_commit_history(repo_root, max_commits=max_commits)
     snapshots = []
-    temp_root = tempfile.mkdtemp(prefix="architect-git-")
+    temp_root = tempfile.mkdtemp(prefix="adre-git-")
 
     try:
         clone_path = os.path.join(temp_root, "repo")

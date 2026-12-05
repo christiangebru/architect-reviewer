@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to ADRE are listed here. Versions follow [Semantic Versioning](https://semver.org/); while the version is 0.x, minor releases may change behavior.
+
+The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
+
+## [0.1.0] - unreleased
+
+First public release.
+
+### Drift review
+- Learns layers, dependency directions, persistence boundaries and cycles from the code and saves them as `.adre/baseline.json`.
+- `adre pr-review` compares the pull request head with its base commit (renames detected with `git diff -M`) and reports only drift the pull request adds: layer skips, reversed dependencies, unexpected cross-layer dependencies, repository bypasses and new import cycles.
+- Cycles are tracked as groups of files that import each other at load time; type-only (`TYPE_CHECKING`, `import type`) and function-local imports do not count.
+- Optional declared architecture in `.adre/architecture.json`: ordered layers, strict mode and forbidden dependencies, including indirect (chain) violations. Read from the base commit in pull requests.
+- Accepted exceptions with reasons in `.adre/accepted.json`, with stale-entry detection and optional `fail_on_stale`.
+
+### Languages
+- Python, JavaScript/TypeScript (multi-line imports, tsconfig/jsconfig `baseUrl` and `paths`), Java, Kotlin and Go.
+
+### Integrations
+- GitHub Action (`uses: christiangebru/architect-reviewer@v0.1.0`) with job summary, inline annotations and step outputs.
+- `--format json` and `--sarif PATH` output for other CI systems and GitHub code scanning.
+- Installable package `adre-cli` with the `adre` command; the CLI has no dependencies. Optional local web UI with `pip install "adre-cli[web]"` and `adre web`.
+
+### Changed before release
+- Config directory renamed from `.architect/` to `.adre/`, and the command from `architect` to `adre`.

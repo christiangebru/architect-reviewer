@@ -15,7 +15,7 @@ from tests.test_baseline import CLEAN_LAYERED, EXAMPLES, findings_of, write_tree
 
 class IncrementalAnalysisTests(unittest.TestCase):
     def test_first_run_parses_all_second_run_reuses_unchanged(self):
-        temp = tempfile.mkdtemp(prefix="architect-reuse-")
+        temp = tempfile.mkdtemp(prefix="adre-reuse-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             first = analyze_project_architecture(temp)
@@ -30,7 +30,7 @@ class IncrementalAnalysisTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_changed_file_is_reparsed_and_unchanged_files_are_reused(self):
-        temp = tempfile.mkdtemp(prefix="architect-changed-")
+        temp = tempfile.mkdtemp(prefix="adre-changed-")
         try:
             files = dict(CLEAN_LAYERED)
             files[os.path.join("scripts", "hello.py")] = "VALUE = 1\n"
@@ -49,7 +49,7 @@ class IncrementalAnalysisTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_added_and_deleted_files_are_detected(self):
-        temp = tempfile.mkdtemp(prefix="architect-add-del-")
+        temp = tempfile.mkdtemp(prefix="adre-add-del-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analyze_project_architecture(temp)
@@ -65,7 +65,7 @@ class IncrementalAnalysisTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_dependency_change_invalidates_reverse_dependents(self):
-        temp = tempfile.mkdtemp(prefix="architect-invalidate-")
+        temp = tempfile.mkdtemp(prefix="adre-invalidate-")
         try:
             files = dict(CLEAN_LAYERED)
             files[os.path.join("scripts", "hello.py")] = "VALUE = 1\n"
@@ -84,12 +84,12 @@ class IncrementalAnalysisTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_analyze_does_not_write_baseline(self):
-        temp = tempfile.mkdtemp(prefix="architect-no-baseline-")
+        temp = tempfile.mkdtemp(prefix="adre-no-baseline-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analyze_project_architecture(temp)
-            self.assertFalse(os.path.isfile(os.path.join(temp, ".architect", "baseline.json")))
-            self.assertTrue(os.path.isfile(os.path.join(temp, ".architect", "parse-cache.json")))
+            self.assertFalse(os.path.isfile(os.path.join(temp, ".adre", "baseline.json")))
+            self.assertTrue(os.path.isfile(os.path.join(temp, ".adre", "parse-cache.json")))
         finally:
             shutil.rmtree(temp)
 
@@ -117,7 +117,7 @@ class BaselineAuthorityTests(unittest.TestCase):
         self.assertNotEqual(alt["architecture_type"], "generic_python_project")
 
     def test_a_no_service_layer_baseline_does_not_invent_missing_service(self):
-        temp = tempfile.mkdtemp(prefix="architect-a-")
+        temp = tempfile.mkdtemp(prefix="adre-a-")
         try:
             write_tree(temp, {
                 "app.py": "from helper import greet\n\n\ndef run():\n    return greet()\n",
@@ -144,7 +144,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_b_controller_to_database_is_bypass_against_layered_baseline(self):
-        temp = tempfile.mkdtemp(prefix="architect-b-")
+        temp = tempfile.mkdtemp(prefix="adre-b-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
@@ -171,7 +171,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_c_unrelated_folder_is_not_a_violation(self):
-        temp = tempfile.mkdtemp(prefix="architect-c-")
+        temp = tempfile.mkdtemp(prefix="adre-c-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
@@ -184,7 +184,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_d_unchanged_repository_has_no_drift(self):
-        temp = tempfile.mkdtemp(prefix="architect-d-")
+        temp = tempfile.mkdtemp(prefix="adre-d-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
@@ -196,7 +196,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_e_non_architectural_change_has_no_false_drift(self):
-        temp = tempfile.mkdtemp(prefix="architect-e-")
+        temp = tempfile.mkdtemp(prefix="adre-e-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
@@ -212,7 +212,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_review_against_path_relative_to_cwd(self):
-        temp = tempfile.mkdtemp(prefix="architect-against-")
+        temp = tempfile.mkdtemp(prefix="adre-against-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
@@ -227,7 +227,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_newer_schema_is_rejected(self):
-        temp = tempfile.mkdtemp(prefix="architect-schema-")
+        temp = tempfile.mkdtemp(prefix="adre-schema-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 
+from adre import __version__
 from adre.core.config import ANALYZER_VERSION
 
 
@@ -12,7 +13,7 @@ TOOL_NAME = "ADRE"
 RULES = {
     "declared_violation": (
         "Declared architecture violation",
-        "A new dependency breaks the layers or forbidden rules declared in .architect/architecture.json.",
+        "A new dependency breaks the layers or forbidden rules declared in .adre/architecture.json.",
     ),
     "indirect_violation": (
         "Indirect layer violation",
@@ -112,7 +113,14 @@ def build_sarif(result):
             "defaultConfiguration": {"level": "error" if rule_id != "unexpected_dependency" else "warning"},
         })
     run = {
-        "tool": {"driver": {"name": TOOL_NAME, "version": ANALYZER_VERSION, "rules": rules}},
+        "tool": {"driver": {
+            "name": TOOL_NAME,
+            "version": __version__,
+            "semanticVersion": __version__,
+            "informationUri": "https://github.com/christiangebru/architect-reviewer",
+            "rules": rules,
+            "properties": {"analyzerVersion": ANALYZER_VERSION},
+        }},
         "results": [_result(item, project_prefix) for item in drift],
         "properties": {
             "status": result.get("status"),

@@ -28,7 +28,7 @@ class SourceDiscoveryTests(unittest.TestCase):
         self.assertTrue(is_test_filename("test_project.py"))
 
     def test_test_vendor_examples_and_generated_dirs_are_skipped(self):
-        temp = tempfile.mkdtemp(prefix="architect-skip-")
+        temp = tempfile.mkdtemp(prefix="adre-skip-")
         try:
             write_tree(temp, {
                 os.path.join("controllers", "user_controller.py"): "from services.user_service import get_user\n\ndef run():\n    return get_user()\n",
@@ -58,7 +58,7 @@ class SourceDiscoveryTests(unittest.TestCase):
 
 class RealisticArchitectureTests(unittest.TestCase):
     def test_tests_do_not_create_layer_skip_false_positives(self):
-        temp = tempfile.mkdtemp(prefix="architect-tests-fp-")
+        temp = tempfile.mkdtemp(prefix="adre-tests-fp-")
         try:
             write_tree(temp, dict(CLEAN_LAYERED, **{
                 os.path.join("tests", "test_user_controller.py"): (
@@ -74,7 +74,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_external_packages_are_not_internal_layers(self):
-        temp = tempfile.mkdtemp(prefix="architect-ext-")
+        temp = tempfile.mkdtemp(prefix="adre-ext-")
         try:
             write_tree(temp, {
                 os.path.join("controllers", "user_controller.py"): (
@@ -107,7 +107,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_library_examples_do_not_invent_service_layer(self):
-        temp = tempfile.mkdtemp(prefix="architect-lib-")
+        temp = tempfile.mkdtemp(prefix="adre-lib-")
         try:
             write_tree(temp, {
                 os.path.join("src", "app.py"): "def create():\n    return 1\n",
@@ -126,7 +126,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_framework_orm_in_routes_is_not_repository_bypass(self):
-        temp = tempfile.mkdtemp(prefix="architect-flask-app-")
+        temp = tempfile.mkdtemp(prefix="adre-flask-app-")
         try:
             write_tree(temp, {
                 os.path.join("app", "__init__.py"): "import sqlalchemy\n\ndb = sqlalchemy\n",
@@ -149,7 +149,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_views_and_models_do_not_invent_missing_service(self):
-        temp = tempfile.mkdtemp(prefix="architect-django-")
+        temp = tempfile.mkdtemp(prefix="adre-django-")
         try:
             write_tree(temp, {
                 os.path.join("views", "user_views.py"): (
@@ -167,7 +167,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_monorepo_apps_are_not_one_fake_layered_violation(self):
-        temp = tempfile.mkdtemp(prefix="architect-mono-")
+        temp = tempfile.mkdtemp(prefix="adre-mono-")
         try:
             write_tree(temp, {
                 os.path.join("apps", "web", "pages", "home.py"): (
@@ -186,7 +186,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_cycle_findings_collapse_to_one_component(self):
-        temp = tempfile.mkdtemp(prefix="architect-scc-")
+        temp = tempfile.mkdtemp(prefix="adre-scc-")
         try:
             write_tree(temp, {
                 "a.py": "from b import b\n\ndef a():\n    return b()\n",
@@ -216,7 +216,7 @@ class RealisticArchitectureTests(unittest.TestCase):
 class RealisticPullRequestTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-real-pr-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-real-pr-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
         init_repo(self.root)
         analysis = analyze_project_architecture(self.root, persist_cache=False)

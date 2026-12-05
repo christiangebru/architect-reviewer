@@ -821,7 +821,7 @@ def product_nav(encoded_path=None, repo=None):
     <nav class="glass-nav">
         <div class="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-4 md:flex-row md:items-center md:justify-between">
             <div class="flex flex-col gap-2">
-                <a href="/" class="text-sm font-semibold uppercase tracking-wide text-white/80">Architect Intelligence</a>
+                <a href="/" class="text-sm font-semibold uppercase tracking-wide text-white/80">ADRE</a>
                 {repository_context_chip(repo)}
             </div>
             <div class="flex flex-wrap gap-2 text-sm">
@@ -1857,7 +1857,7 @@ def root():
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Architect Intelligence System</title>
+        <title>ADRE</title>
         <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
     </head>
@@ -1865,7 +1865,7 @@ def root():
         {product_nav(encoded_path)}
         <main class="mx-auto max-w-6xl px-6 py-12">
             <section class="mx-auto max-w-4xl text-center">
-                <p class="mb-4 text-sm font-medium uppercase tracking-wide text-white/60">Architect Intelligence System</p>
+                <p class="mb-4 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
                 <h1 class="text-4xl font-semibold tracking-tight text-white md:text-6xl">
                     Understand architecture risk across software repositories.
                 </h1>
@@ -2425,7 +2425,7 @@ def dashboard(path: str, select: str = ""):
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Architect Drift Reviewer Dashboard</title>
+        <title>ADRE Dashboard</title>
         <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
     </head>
@@ -2433,7 +2433,7 @@ def dashboard(path: str, select: str = ""):
         {product_nav(encoded_path, repo_context)}
         <main class="mx-auto max-w-6xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architect Drift Reviewer</p>
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
                 <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                     <div>
                         <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Dashboard</h1>
@@ -2664,7 +2664,7 @@ def review_against_baseline(path: str, select: str = ""):
         {product_nav(encoded_path, repo_context)}
         <main class="mx-auto max-w-6xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architect Drift Reviewer</p>
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
                 <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Review</h1>
                 <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
                 <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">{escape(verdict)}</p>
@@ -3150,7 +3150,7 @@ def graph(path: str, select: str = ""):
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Architect Drift Reviewer Dependency Graph</title>
+        <title>ADRE Dependency Graph</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
         {liquid_glass_styles()}
@@ -3161,7 +3161,7 @@ def graph(path: str, select: str = ""):
             <header class="glass-nav px-6 py-4">
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
-                        <p class="text-xs font-medium uppercase tracking-wide text-white/60">Architect Drift Reviewer</p>
+                        <p class="text-xs font-medium uppercase tracking-wide text-white/60">ADRE</p>
                         <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Interactive Dependency Graph</h1>
                         <p class="mt-1 break-all text-sm text-slate-400">{escape(project_path)}</p>
                         <p class="mt-1 text-xs text-slate-500">{escape(repo_context.get("name", "Repository"))} · {escape(repo_context.get("source_type", "local"))}</p>

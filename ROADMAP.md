@@ -6,7 +6,7 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 
 | # | Gap | Status |
 |---|---|---|
-| 1 | No way to declare an intended architecture; ADRE could only infer one | **(fixed)** `.architect/architecture.json` declares layers and forbidden dependencies |
+| 1 | No way to declare an intended architecture; ADRE could only infer one | **(fixed)** `.adre/architecture.json` declares layers and forbidden dependencies |
 | 2 | Only direct layer violations were caught, not chains (A → B → C) | **(fixed)** new indirect upward paths between declared layers are reported |
 | 3 | Unused entries in `accepted.json` were never noticed | **(fixed)** stale entries are reported; `"fail_on_stale": true` makes them fail the check |
 | 4 | Python and JS/TS only | **(fixed)** Java, Kotlin and Go imports are parsed and resolved. C#, Ruby, PHP remain |
@@ -25,10 +25,10 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 
 ### Product surface
 - **(fixed) No license file.** Now Apache-2.0.
-- **Naming.** "ADRE", "Architect Drift Reviewer" and the `architect` command are three names for one product; `architect` is also a generic command name likely to collide.
+- **(fixed) Naming.** One name, ADRE: command `adre`, package `adre-cli` (`adre` is taken on PyPI), config directory `.adre/`.
 - **Scope sprawl.** `evolution`, `stability`, `decisions`, `explain`, `history`, `git-drift`, `blame-architecture`, `report` and a 0–100 "architecture score" (70/100 for an empty project) are not part of the drift workflow and dilute it.
 - **Web UI.** `adre/web.py` is 3,400 lines of inline HTML/CSS. Its GET endpoints change state (clone a repository, open an editor), so any web page can trigger them while the UI runs on localhost.
-- **No releases.** No tags, changelog or PyPI release, so `uses: <owner>/ADRE@<tag>` has nothing to point at yet.
+- **(in progress) No releases.** v0.1.0 is prepared (changelog, release workflow); it needs a merge to `main`, a PyPI trusted publisher and the tag.
 - **CI feedback is check-only.** No sticky PR comment; findings live in the job summary, annotations and SARIF.
 - **CI cost.** The parse cache is local only, so every CI run parses the head tree and the base tree from scratch.
 

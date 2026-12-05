@@ -22,7 +22,7 @@ inputs:
     required: false
     default: ""
   baseline:
-    description: Baseline JSON path. Defaults to .architect/baseline.json at the base commit.
+    description: Baseline JSON path. Defaults to .adre/baseline.json at the base commit.
     required: false
     default: ""
   sarif-file:
@@ -46,7 +46,7 @@ outputs:
     description: Number of new drift findings.
     value: ${{ steps.review.outputs.drift-count }}
   accepted-count:
-    description: Number of findings accepted by .architect/accepted.json.
+    description: Number of findings accepted by .adre/accepted.json.
     value: ${{ steps.review.outputs.accepted-count }}
   sarif-file:
     description: Path of the SARIF file, when requested.
@@ -87,4 +87,4 @@ runs:
           echo "::error title=ADRE::Python 3.9+ is required on the runner."
           exit 1
         fi
-        "$py" "$GITHUB_ACTION_PATH/architect" "${args[@]}"
+        "$py" "$GITHUB_ACTION_PATH/bin/adre" "${args[@]}"

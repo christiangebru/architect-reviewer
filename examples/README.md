@@ -1,4 +1,4 @@
-This directory contains sample repositories used for testing Architect Drift Reviewer.
+This directory contains sample repositories used for testing ADRE.
 
 test_project:
 - Circular Python dependency between routes and services

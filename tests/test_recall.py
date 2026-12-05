@@ -206,7 +206,7 @@ class ModuleResolutionTests(unittest.TestCase):
 
 class SrcAndBackendLayoutRecallTests(unittest.TestCase):
     def test_src_layout_package_resolves_and_detects_layers(self):
-        temp = tempfile.mkdtemp(prefix="architect-src-layout-")
+        temp = tempfile.mkdtemp(prefix="adre-src-layout-")
         try:
             write_tree(temp, src_layout_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -228,7 +228,7 @@ class SrcAndBackendLayoutRecallTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_backend_layout_package_resolves_api_service_repository(self):
-        temp = tempfile.mkdtemp(prefix="architect-backend-layout-")
+        temp = tempfile.mkdtemp(prefix="adre-backend-layout-")
         try:
             write_tree(temp, backend_layout_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -248,7 +248,7 @@ class SrcAndBackendLayoutRecallTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_container_and_dto_files_do_not_drown_api_to_service(self):
-        temp = tempfile.mkdtemp(prefix="architect-ddd-prefix-")
+        temp = tempfile.mkdtemp(prefix="adre-ddd-prefix-")
         try:
             files = dict(backend_layout_files())
             files[os.path.join("backend", "app", "container.py")] = (
@@ -283,7 +283,7 @@ class PeerEvidenceRecallTests(unittest.TestCase):
         self.assertGreaterEqual(strong, 0.94)
 
     def test_minority_service_hop_is_not_a_skip_path(self):
-        temp = tempfile.mkdtemp(prefix="architect-minority-hop-")
+        temp = tempfile.mkdtemp(prefix="adre-minority-hop-")
         try:
             write_tree(temp, majority_direct_to_repository_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -297,7 +297,7 @@ class PeerEvidenceRecallTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_fastapi_db_dependency_module_is_not_repository_bypass(self):
-        temp = tempfile.mkdtemp(prefix="architect-fastapi-dep-")
+        temp = tempfile.mkdtemp(prefix="adre-fastapi-dep-")
         try:
             write_tree(temp, {
                 os.path.join("app", "api", "routes", "users.py"): (
@@ -324,7 +324,7 @@ class PeerEvidenceRecallTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_unknown_src_cluster_does_not_drown_controller_to_service(self):
-        temp = tempfile.mkdtemp(prefix="architect-nestjs-style-")
+        temp = tempfile.mkdtemp(prefix="adre-nestjs-style-")
         try:
             write_tree(temp, nestjs_style_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -353,7 +353,7 @@ class PeerEvidenceRecallTests(unittest.TestCase):
 
 class LayeredAppBaselineTests(unittest.TestCase):
     def test_real_layered_baseline_records_relationships(self):
-        temp = tempfile.mkdtemp(prefix="architect-layered-app-")
+        temp = tempfile.mkdtemp(prefix="adre-layered-app-")
         try:
             write_tree(temp, layered_app_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -385,7 +385,7 @@ class LayeredAppBaselineTests(unittest.TestCase):
 class LayeredAppPullRequestTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-recall-pr-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-recall-pr-", dir=SCRATCH)
         write_tree(self.root, layered_app_files())
         init_repo(self.root)
         analysis = analyze_project_architecture(self.root, persist_cache=False)
@@ -549,7 +549,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         self.assertEqual(result["status"], PASS, result.get("drift"))
 
     def test_github_check_missing_baseline_required(self):
-        os.remove(os.path.join(self.root, ".architect", "baseline.json"))
+        os.remove(os.path.join(self.root, ".adre", "baseline.json"))
         from tests.test_pr_review import git
         git(self.root, ["add", "-A"])
         missing = commit_all(self.root, "drop baseline")
@@ -560,7 +560,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         self.assertIn("BASELINE REQUIRED", format_github_check(result))
 
     def test_github_check_invalid_baseline(self):
-        path = os.path.join(self.root, ".architect", "baseline.json")
+        path = os.path.join(self.root, ".adre", "baseline.json")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("{not json")
         from tests.test_pr_review import git

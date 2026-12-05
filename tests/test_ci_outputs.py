@@ -25,7 +25,7 @@ ADMIN_SKIP = (
     "    return UserRepository().find()\n"
 )
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ARCHITECT = os.path.join(ROOT, "architect")
+ARCHITECT = os.path.join(ROOT, "bin", "adre")
 
 
 class SubdirectoryRepo(unittest.TestCase):
@@ -33,13 +33,13 @@ class SubdirectoryRepo(unittest.TestCase):
 
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.repo = tempfile.mkdtemp(prefix="architect-ci-", dir=SCRATCH)
+        self.repo = tempfile.mkdtemp(prefix="adre-ci-", dir=SCRATCH)
         self.project = os.path.join(self.repo, "backend")
         write_tree(self.project, CLEAN_LAYERED)
         init_repo(self.repo)
         save_architecture_baseline(analyze_project_architecture(self.project)["architecture"])
         git(self.repo, ["add", "-A"])
-        git(self.repo, ["add", "-f", "backend/.architect/baseline.json"])
+        git(self.repo, ["add", "-f", "backend/.adre/baseline.json"])
         git(self.repo, ["commit", "-m", "baseline"])
         self.base = git(self.repo, ["rev-parse", "HEAD"]).stdout.strip()
         write_tree(self.project, {"controllers/admin_controller.py": ADMIN_SKIP})
@@ -57,7 +57,7 @@ class SubdirectoryRepo(unittest.TestCase):
             code = cli_main([
                 "pr-review", self.base, self.head,
                 "--path", self.project,
-                "--against", ".architect/baseline.json",
+                "--against", ".adre/baseline.json",
             ] + list(extra))
         return code, buffer.getvalue()
 
@@ -156,7 +156,7 @@ class ActionDefinitionTests(unittest.TestCase):
         with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("using: composite", text)
-        self.assertIn('"$py" "$GITHUB_ACTION_PATH/architect"', text)
+        self.assertIn('"$py" "$GITHUB_ACTION_PATH/bin/adre"', text)
         # Inputs reach the shell through env, never by interpolation into the script.
         run_block = text.split("run: |", 1)[1]
         self.assertNotIn("${{", run_block)

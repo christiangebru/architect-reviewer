@@ -118,7 +118,7 @@ def analyze_tree_at_ref(repo_root, ref, project_prefix=""):
     The parse cache is neither read nor written, and the user's checkout is
     never touched.
     """
-    temp_root = tempfile.mkdtemp(prefix="architect-base-")
+    temp_root = tempfile.mkdtemp(prefix="adre-base-")
     clone_path = os.path.join(temp_root, "tree")
     try:
         run_git_command(
@@ -236,7 +236,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Could not resolve git refs: {0}".format(exc),
             "drift": [],
             "changed_files": [],
@@ -246,7 +246,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     if checked_out != head_sha:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": (
                 "Working tree HEAD {0} does not match requested head {1} ({2}). "
                 "Check out the pull request head (or merge commit) before running pr-review."
@@ -266,7 +266,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except subprocess.CalledProcessError as exc:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Could not compute PR diff: {0}".format(exc),
             "drift": [],
             "changed_files": [],
@@ -283,7 +283,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return {
             "status": BASELINE_INVALID,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Saved baseline could not be loaded: {0}".format(exc),
             "drift": [],
             "changed_files": changed,
@@ -301,7 +301,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except ValueError as exc:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Declared architecture is invalid at the base commit: {0}".format(exc),
             "drift": [],
             "changed_files": changed,
@@ -323,11 +323,11 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     if baseline is None:
         return {
             "status": BASELINE_REQUIRED,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": (
                 "No accepted architecture baseline was found. "
-                "Save one on the default branch with `architect baseline .` "
-                "and commit `.architect/baseline.json`."
+                "Save one on the default branch with `adre baseline .` "
+                "and commit `.adre/baseline.json`."
             ),
             "drift": [],
             "changed_files": changed,
@@ -361,7 +361,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Architecture analysis failed: {0}".format(exc),
             "drift": [],
             "changed_files": changed,
@@ -384,7 +384,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     except ValueError as exc:
         return {
             "status": ERROR,
-            "title": "Architect Drift Review",
+            "title": "ADRE",
             "summary": "Accepted exceptions file is invalid: {0}".format(exc),
             "drift": drift,
             "changed_files": changed,
@@ -416,7 +416,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
 
     return {
         "status": status,
-        "title": "Architect Drift Review",
+        "title": "ADRE",
         "summary": summary,
         "drift": drift,
         "raw_drift_count": len(raw_drift),

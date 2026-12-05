@@ -5,6 +5,7 @@ import sys
 from contextlib import redirect_stdout
 
 from adre.analyzers.architecture import analyze_project_architecture
+from adre import __version__
 from adre.core.config import ANALYZER_VERSION
 from adre.core.declared import load_declared
 from adre.core.accepted import accepted_fail_on_stale, apply_accepted, load_accepted, stale_accepted_rules
@@ -175,7 +176,7 @@ def print_review(comparison):
     print("\nDrift findings:")
     for item in drift:
         print_issue(item)
-    print("\nTo accept an intentional crossing, add an entry with a reason to .architect/accepted.json.")
+    print("\nTo accept an intentional crossing, add an entry with a reason to .adre/accepted.json.")
 
 
 def print_incremental(incremental):
@@ -808,7 +809,7 @@ def command_web(args):
     except ImportError as exc:
         print(
             "Error: the web UI needs optional dependencies ({0}). "
-            "Install them with: pip install 'adre[web]'".format(exc.name or exc),
+            "Install them with: pip install 'adre-cli[web]'".format(exc.name or exc),
             file=sys.stderr,
         )
         return 1
@@ -817,8 +818,12 @@ def command_web(args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="architect", description="Architect Drift Reviewer CLI")
-    parser.add_argument("--version", action="version", version="%(prog)s {0}".format(ANALYZER_VERSION))
+    parser = argparse.ArgumentParser(prog="adre", description="ADRE CLI")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s {0} (analyzer {1})".format(__version__, ANALYZER_VERSION),
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze current code. Does not update the saved baseline.")
@@ -840,14 +845,14 @@ def build_parser():
     baseline_parser.add_argument("path")
     baseline_parser.add_argument("--select", nargs="+", default=None)
     baseline_parser.add_argument("--no-expand", action="store_true")
-    baseline_parser.add_argument("--output", help="Baseline JSON path (default: <project>/.architect/baseline.json)")
+    baseline_parser.add_argument("--output", help="Baseline JSON path (default: <project>/.adre/baseline.json)")
     baseline_parser.set_defaults(func=command_baseline)
 
     review_parser = subparsers.add_parser("review", help="Compare current analysis against a saved architecture baseline")
     review_parser.add_argument("path")
     review_parser.add_argument("--select", nargs="+", default=None)
     review_parser.add_argument("--no-expand", action="store_true")
-    review_parser.add_argument("--against", help="Baseline JSON path (default: <project>/.architect/baseline.json)")
+    review_parser.add_argument("--against", help="Baseline JSON path (default: <project>/.adre/baseline.json)")
     review_parser.set_defaults(func=command_review)
 
     report_parser = subparsers.add_parser("report", help="Print a terminal architecture report")
@@ -900,7 +905,7 @@ def build_parser():
         default=".",
         help="Project path inside the git repository to analyze (default: current directory)",
     )
-    pr_check_parser.add_argument("--against", help="Baseline JSON path (default: base ref .architect/baseline.json)")
+    pr_check_parser.add_argument("--against", help="Baseline JSON path (default: base ref .adre/baseline.json)")
     pr_check_parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
     pr_check_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
     pr_check_parser.set_defaults(func=command_pr_check)
@@ -914,7 +919,7 @@ def build_parser():
     pr_review_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
     pr_review_parser.set_defaults(func=command_pr_check)
 
-    web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre[web]')")
+    web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre-cli[web]')")
     web_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
     web_parser.add_argument("--port", type=int, default=8000)
     web_parser.set_defaults(func=command_web)

@@ -34,7 +34,7 @@ def analyze(root):
 
 
 def declared_file(data):
-    return {os.path.join(".architect", "architecture.json"): json.dumps(data, indent=2)}
+    return {os.path.join(".adre", "architecture.json"): json.dumps(data, indent=2)}
 
 
 class DeclaredRuleTests(unittest.TestCase):
@@ -120,7 +120,7 @@ class DeclaredRuleTests(unittest.TestCase):
 class DeclaredIntegrationTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-declared-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-declared-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
 
     def tearDown(self):
@@ -152,7 +152,7 @@ class DeclaredIntegrationTests(unittest.TestCase):
         # from the base commit, so they are not active yet.
         write_tree(self.root, declared_file(LAYERS))
         write_tree(self.root, {"repositories/user_repository.py": "from controllers.user_controller import get_user_http\n"})
-        git(self.root, ["add", "-f", ".architect/architecture.json"])
+        git(self.root, ["add", "-f", ".adre/architecture.json"])
         head = commit_all(self.root, "rules plus violation")
         result = review_pull_request(self.root, base, head)
         self.assertEqual(result["status"], "BASELINE_REQUIRED")
@@ -171,7 +171,7 @@ class DeclaredIntegrationTests(unittest.TestCase):
     def test_pr_changing_rules_gets_a_note(self):
         init_repo(self.root)
         write_tree(self.root, declared_file(LAYERS))
-        git(self.root, ["add", "-f", ".architect/architecture.json"])
+        git(self.root, ["add", "-f", ".adre/architecture.json"])
         base = commit_all(self.root, "rules")
         write_tree(self.root, declared_file(dict(LAYERS, strict=True)))
         head = commit_all(self.root, "tighten rules")
@@ -184,7 +184,7 @@ class DeclaredIntegrationTests(unittest.TestCase):
 class StaleAcceptedTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-stale-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-stale-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
 
     def tearDown(self):
@@ -205,8 +205,8 @@ class StaleAcceptedTests(unittest.TestCase):
         init_repo(self.root)
         save_architecture_baseline(analyze(self.root)["architecture"])
         accepted = {"accepted": [{"from": "controllers/gone.py", "reason": "old exception"}]}
-        write_tree(self.root, {".architect/accepted.json": json.dumps(accepted)})
-        git(self.root, ["add", "-f", ".architect/accepted.json"])
+        write_tree(self.root, {".adre/accepted.json": json.dumps(accepted)})
+        git(self.root, ["add", "-f", ".adre/accepted.json"])
         base = commit_all(self.root, "baseline with stale entry")
         write_tree(self.root, {"notes.txt": "x\n"})
         head = commit_all(self.root, "unrelated")
@@ -216,7 +216,7 @@ class StaleAcceptedTests(unittest.TestCase):
         self.assertIn("Stale accepted exceptions (1)", format_github_check(result))
 
         accepted["fail_on_stale"] = True
-        write_tree(self.root, {".architect/accepted.json": json.dumps(accepted)})
+        write_tree(self.root, {".adre/accepted.json": json.dumps(accepted)})
         head = commit_all(self.root, "fail on stale")
         result = review_pull_request(self.root, base, head)
         self.assertEqual(result["status"], DRIFT)
@@ -226,7 +226,7 @@ class StaleAcceptedTests(unittest.TestCase):
 class JvmAndGoTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-langs-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-langs-", dir=SCRATCH)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -285,7 +285,7 @@ class JvmAndGoTests(unittest.TestCase):
 
     def check_layer_skip(self, example, skip_file, skip_source):
         root = os.path.join(self.root, "repo")
-        shutil.copytree(os.path.join(EXAMPLES, example), root, ignore=shutil.ignore_patterns(".architect"))
+        shutil.copytree(os.path.join(EXAMPLES, example), root, ignore=shutil.ignore_patterns(".adre"))
         baseline = analyze(root)["architecture"]
         self.assertTrue(baseline["enough_structure"], baseline.get("notes"))
         write_tree(root, {skip_file: skip_source})

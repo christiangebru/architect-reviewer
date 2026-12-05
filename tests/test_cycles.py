@@ -66,7 +66,7 @@ class CycleGroupAlgorithmTests(unittest.TestCase):
 class RuntimeImportTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-cycles-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-cycles-", dir=SCRATCH)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -136,7 +136,7 @@ class RuntimeImportTests(unittest.TestCase):
 class CycleDriftTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-cycle-drift-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-cycle-drift-", dir=SCRATCH)
         write_tree(self.root, {
             "pkg/a.py": "import pkg.b\n",
             "pkg/b.py": "import pkg.c\n",
@@ -201,7 +201,7 @@ class CycleDriftTests(unittest.TestCase):
 class LayeredCycleTests(unittest.TestCase):
     def test_deep_chain_project_analyzes_without_crash(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        root = tempfile.mkdtemp(prefix="architect-deep-", dir=SCRATCH)
+        root = tempfile.mkdtemp(prefix="adre-deep-", dir=SCRATCH)
         try:
             size = 1500
             files = {"pkg/m{0}.py".format(i): "import pkg.m{0}\n".format(i + 1) for i in range(size)}

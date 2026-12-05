@@ -13,8 +13,8 @@ SKIP_DIRS = {
     "dist",
     "build",
     "coverage",
-    ".architect_repositories",
-    ".architect",
+    ".adre_repositories",
+    ".adre",
     "snapshots",
     ".tox",
     ".mypy_cache",
@@ -53,7 +53,7 @@ MAX_INDIRECT_CHAINS = 200
 MAX_INDIRECT_GRAPH_SIZE = 300
 SOURCE_WALK_LIMIT = 400
 BASELINE_SCHEMA_VERSION = 1
-BASELINE_DIRNAME = ".architect"
+BASELINE_DIRNAME = ".adre"
 BASELINE_FILENAME = "baseline.json"
 PARSE_CACHE_FILENAME = "parse-cache.json"
 PARSE_CACHE_SCHEMA_VERSION = 1

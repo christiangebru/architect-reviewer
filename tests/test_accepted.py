@@ -1,5 +1,5 @@
 """Folder role precedence, local-module persistence false positives, and
-accepted exceptions in .architect/accepted.json."""
+accepted exceptions in .adre/accepted.json."""
 import io
 import json
 import os
@@ -32,7 +32,7 @@ ADMIN_SKIP = {
 
 
 def accepted_file(entries):
-    return {os.path.join(".architect", "accepted.json"): json.dumps({"accepted": entries}, indent=2)}
+    return {os.path.join(".adre", "accepted.json"): json.dumps({"accepted": entries}, indent=2)}
 
 
 class FolderRoleTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class PersistenceImportTests(unittest.TestCase):
         self.assertEqual([hit["line"] for hit in persistence_import_hits(record)], [4, 5, 6])
 
     def test_local_db_module_does_not_create_repository_bypass(self):
-        root = tempfile.mkdtemp(prefix="architect-localdb-", dir=SCRATCH)
+        root = tempfile.mkdtemp(prefix="adre-localdb-", dir=SCRATCH)
         try:
             files = dict(CLEAN_LAYERED)
             # A project's own pg.py: `from . import pg` and, from the root,
@@ -139,7 +139,7 @@ class AcceptedRuleTests(unittest.TestCase):
 class AcceptedPullRequestTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-accepted-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-accepted-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
         init_repo(self.root)
         save_architecture_baseline(analyze_project_architecture(self.root)["architecture"])
@@ -151,7 +151,7 @@ class AcceptedPullRequestTests(unittest.TestCase):
     def commit(self, files, message):
         write_tree(self.root, files)
         git(self.root, ["add", "-A"])
-        git(self.root, ["add", "-f", os.path.join(".architect", "accepted.json")])
+        git(self.root, ["add", "-f", os.path.join(".adre", "accepted.json")])
         return commit_all(self.root, message)
 
     def test_crossing_accepted_in_same_pr_passes_and_is_listed(self):
@@ -170,7 +170,7 @@ class AcceptedPullRequestTests(unittest.TestCase):
         markdown = format_github_check(result)
         self.assertIn("Accepted exceptions (1)", markdown)
         self.assertIn("ARCH-12", markdown)
-        self.assertIn("changes `.architect/accepted.json`", markdown)
+        self.assertIn("changes `.adre/accepted.json`", markdown)
 
     def test_non_matching_entry_still_fails(self):
         files = dict(ADMIN_SKIP)
@@ -186,7 +186,7 @@ class AcceptedPullRequestTests(unittest.TestCase):
 
     def test_invalid_accepted_file_is_an_error(self):
         files = dict(ADMIN_SKIP)
-        files[os.path.join(".architect", "accepted.json")] = json.dumps({"accepted": [{"from": "x"}]})
+        files[os.path.join(".adre", "accepted.json")] = json.dumps({"accepted": [{"from": "x"}]})
         head = self.commit(files, "broken accepted file")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], ERROR)

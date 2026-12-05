@@ -138,7 +138,7 @@ def analyze_pr_diff(base_branch, head_branch, repo_path="."):
 
     changed_files = get_changed_files(base_branch, head_branch, repo_root)
     changed_project_files = normalize_changed_files(changed_files, relative_project_path)
-    temp_root = tempfile.mkdtemp(prefix="architect-pr-")
+    temp_root = tempfile.mkdtemp(prefix="adre-pr-")
 
     try:
         baseline_analysis = checkout_and_analyze(repo_root, base_branch, relative_project_path, temp_root, "base")

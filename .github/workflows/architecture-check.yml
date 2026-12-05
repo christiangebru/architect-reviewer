@@ -1,4 +1,4 @@
-name: Architect Drift Review
+name: ADRE
 
 on:
   pull_request:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   architecture-check:
-    name: Architect Drift Review
+    name: ADRE
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -18,6 +18,6 @@ jobs:
           fetch-depth: 0
 
       # Dogfooding: run this repository's own action. Other repositories use
-      # `uses: <owner>/ADRE@<tag>` instead of `uses: ./`.
+      # `uses: christiangebru/architect-reviewer@v0.1.0` instead of `uses: ./`.
       - name: Review pull request against architecture baseline
         uses: ./

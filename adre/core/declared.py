@@ -1,4 +1,4 @@
-"""Declared (intended) architecture: `.architect/architecture.json`.
+"""Declared (intended) architecture: `.adre/architecture.json`.
 
 Inference covers repositories that already show a clear structure. Teams that
 know the architecture they want can state it, and declared rules are checked

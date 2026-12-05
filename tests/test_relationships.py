@@ -98,7 +98,7 @@ class RelationshipSplitUnitTests(unittest.TestCase):
 
 class DomainInternalArchitectureTests(unittest.TestCase):
     def test_case_a_hexagon_is_recognized_from_relationships(self):
-        temp = tempfile.mkdtemp(prefix="architect-hexagon-")
+        temp = tempfile.mkdtemp(prefix="adre-hexagon-")
         try:
             write_tree(temp, DOMAIN_HEXAGON)
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -124,7 +124,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_case_b_unrelated_domain_files_are_not_split(self):
-        temp = tempfile.mkdtemp(prefix="architect-unrelated-domain-")
+        temp = tempfile.mkdtemp(prefix="adre-unrelated-domain-")
         try:
             write_tree(temp, {
                 os.path.join("domain", "service.py"): "VALUE = 1\n",
@@ -141,7 +141,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_case_c_lone_service_filename_does_not_invent_a_layer(self):
-        temp = tempfile.mkdtemp(prefix="architect-lone-service-")
+        temp = tempfile.mkdtemp(prefix="adre-lone-service-")
         try:
             write_tree(temp, {
                 os.path.join("api", "orders.py"): (
@@ -164,7 +164,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_case_d_repeated_service_to_repository_establishes_data_boundary(self):
-        temp = tempfile.mkdtemp(prefix="architect-repeated-port-")
+        temp = tempfile.mkdtemp(prefix="adre-repeated-port-")
         try:
             files = {}
             for name in ("user", "order"):
@@ -190,7 +190,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_case_e_worker_using_domain_service_is_not_forced_through_api(self):
-        temp = tempfile.mkdtemp(prefix="architect-worker-hexagon-")
+        temp = tempfile.mkdtemp(prefix="adre-worker-hexagon-")
         try:
             files = dict(DOMAIN_HEXAGON)
             files[os.path.join("workers", "sync.py")] = (
@@ -209,7 +209,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_health_subsystem_does_not_block_coffee_service_path(self):
-        temp = tempfile.mkdtemp(prefix="architect-mixed-api-")
+        temp = tempfile.mkdtemp(prefix="adre-mixed-api-")
         try:
             files = dict(DOMAIN_HEXAGON)
             files[os.path.join("api", "health.py")] = (
@@ -227,7 +227,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_named_files_without_relationships_do_not_invent_architecture(self):
-        temp = tempfile.mkdtemp(prefix="architect-named-noise-")
+        temp = tempfile.mkdtemp(prefix="adre-named-noise-")
         try:
             write_tree(temp, {
                 os.path.join("misc", "service.py"): "X = 1\n",
@@ -251,7 +251,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
 class HexagonPullRequestTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-hex-pr-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-hex-pr-", dir=SCRATCH)
         write_tree(self.root, DOMAIN_HEXAGON)
         init_repo(self.root)
         analysis = analyze_project_architecture(self.root, persist_cache=False)
@@ -360,7 +360,7 @@ class HexagonPullRequestTests(unittest.TestCase):
 class MixedApiHexagonPullRequestTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-mixed-pr-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-mixed-pr-", dir=SCRATCH)
         files = dict(DOMAIN_HEXAGON)
         files[os.path.join("api", "health.py")] = (
             "from infrastructure.http_client import HttpOrderClient\n\n\n"

@@ -25,7 +25,7 @@
   ],
   "classification": "insufficient",
   "confidence": 0.2,
-  "created_at": "2026-12-05T16:44:51+00:00",
+  "created_at": "2026-12-05T17:09:56+00:00",
   "cycle_groups": [],
   "cycles": [],
   "dependencies": [
@@ -88,6 +88,11 @@
       "classification": "proven",
       "source": "adre/analyzers/inference.py",
       "target": "adre/core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "adre/cli.py",
+      "target": "adre/__init__.py"
     },
     {
       "classification": "proven",
@@ -377,6 +382,11 @@
     {
       "classification": "proven",
       "source": "adre/core/sarif.py",
+      "target": "adre/__init__.py"
+    },
+    {
+      "classification": "proven",
+      "source": "adre/core/sarif.py",
       "target": "adre/core/config.py"
     },
     {
@@ -634,12 +644,7 @@
       "evidence": [
         {
           "classification": "proven",
-          "detail": "adre/analyzers/architecture.py -> adre/core/baseline.py",
-          "signal": "resolved_import"
-        },
-        {
-          "classification": "proven",
-          "detail": "adre/analyzers/architecture.py -> adre/core/refactor_intelligence.py",
+          "detail": "adre/analyzers/architecture.py -> adre/core/config.py",
           "signal": "resolved_import"
         },
         {
@@ -649,12 +654,17 @@
         },
         {
           "classification": "proven",
-          "detail": "adre/analyzers/architecture.py -> adre/core/config.py",
+          "detail": "adre/analyzers/architecture.py -> adre/core/prioritization.py",
           "signal": "resolved_import"
         },
         {
           "classification": "proven",
           "detail": "adre/analyzers/architecture.py -> adre/core/incremental.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "adre/analyzers/architecture.py -> adre/core/baseline.py",
           "signal": "resolved_import"
         }
       ],
@@ -712,12 +722,12 @@
       "evidence": [
         {
           "classification": "proven",
-          "detail": "adre/core/incremental.py -> adre/parsers/__init__.py",
+          "detail": "adre/core/incremental.py -> adre/parsers/javascript.py",
           "signal": "resolved_import"
         },
         {
           "classification": "proven",
-          "detail": "adre/core/incremental.py -> adre/parsers/javascript.py",
+          "detail": "adre/core/incremental.py -> adre/parsers/__init__.py",
           "signal": "resolved_import"
         },
         {
@@ -751,6 +761,11 @@
       "evidence": [
         {
           "classification": "proven",
+          "detail": "adre/graph/dependencies.py -> adre/parsers/javascript.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
           "detail": "adre/graph/dependencies.py -> adre/parsers/go.py",
           "signal": "resolved_import"
         },
@@ -761,17 +776,12 @@
         },
         {
           "classification": "proven",
-          "detail": "adre/graph/dependencies.py -> adre/parsers/javascript.py",
+          "detail": "adre/graph/dependencies.py -> adre/parsers/python.py",
           "signal": "resolved_import"
         },
         {
           "classification": "proven",
           "detail": "adre/graph/dependencies.py -> adre/parsers/jvm.py",
-          "signal": "resolved_import"
-        },
-        {
-          "classification": "proven",
-          "detail": "adre/graph/dependencies.py -> adre/parsers/python.py",
           "signal": "resolved_import"
         }
       ],
@@ -819,12 +829,12 @@
       "evidence": [
         {
           "classification": "proven",
-          "detail": "adre/graph/dependencies.py -> adre/core/layers.py",
+          "detail": "adre/graph/dependencies.py -> adre/core/config.py",
           "signal": "resolved_import"
         },
         {
           "classification": "proven",
-          "detail": "adre/graph/dependencies.py -> adre/core/config.py",
+          "detail": "adre/graph/dependencies.py -> adre/core/layers.py",
           "signal": "resolved_import"
         },
         {
@@ -848,17 +858,17 @@
       "evidence": [
         {
           "classification": "proven",
-          "detail": "adre/reports/architecture.py -> adre/core/rules_shared.py",
-          "signal": "resolved_import"
-        },
-        {
-          "classification": "proven",
           "detail": "adre/reports/architecture.py -> adre/core/config.py",
           "signal": "resolved_import"
         },
         {
           "classification": "proven",
           "detail": "adre/reports/architecture.py -> adre/rules.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "adre/reports/architecture.py -> adre/core/rules_shared.py",
           "signal": "resolved_import"
         }
       ],
@@ -949,9 +959,9 @@
   "files": [
     {
       "cluster": "adre",
-      "depended_on_by_count": 0,
+      "depended_on_by_count": 2,
       "depends_on": [],
-      "hash": "39d701e020759f38bb84e648ea31818d94ebcbcb5d4ff6884e06b8c37541db42",
+      "hash": "04e8ffcd8e749af75f13d14205f3963bb696c8d6a1a81569cb9a86d670546853",
       "language": "python",
       "path": "adre/__init__.py",
       "role": "unknown",
@@ -1047,6 +1057,7 @@
       "cluster": "adre",
       "depended_on_by_count": 0,
       "depends_on": [
+        "adre/__init__.py",
         "adre/analyzers/architecture.py",
         "adre/core/accepted.py",
         "adre/core/baseline.py",
@@ -1064,7 +1075,7 @@
         "adre/reports/architecture.py",
         "adre/web.py"
       ],
-      "hash": "16d1f61b291b757d63a39c4af47df5a0fba40cb5d96d04e160a1ea3836d448a7",
+      "hash": "ee39ea74e4b3786c9143b04085b77f5fd28a74d9c5fce7a3438c213faebdf388",
       "language": "python",
       "path": "adre/cli.py",
       "role": "unknown",
@@ -1099,7 +1110,7 @@
       "depends_on": [
         "adre/core/config.py"
       ],
-      "hash": "7e5cf603273851f829022f32d90ed5717d8673181916bcd6fc725d37afde3503",
+      "hash": "95f4e615d94bd0c5f99e6c8cfe3060fba3189b1ac7a19d880d0b00ed1b491fb2",
       "language": "python",
       "path": "adre/core/accepted.py",
       "role": "unknown",
@@ -1151,7 +1162,7 @@
         "adre/core/layers.py",
         "adre/graph/dependencies.py"
       ],
-      "hash": "8b7250204f15b4a5139eb2610bc0233193ee32852ae85cb6a3115136b83623a0",
+      "hash": "4e25b0091c0536377ee615ff3cb763155fa486262c6d92680e7169528f6d8fe3",
       "language": "python",
       "path": "adre/core/baseline.py",
       "role": "unknown",
@@ -1174,7 +1185,7 @@
       "cluster": "adre",
       "depended_on_by_count": 16,
       "depends_on": [],
-      "hash": "55ec01fd8255bb1be381e1f863fee00d13d8ee216e8c5392be5a21bfa3bc2814",
+      "hash": "d0013c5bac476b5dcef6fa0c1b90c65b5b62cf5f59c08f678b2b8c777af3ea0e",
       "language": "python",
       "path": "adre/core/config.py",
       "role": "unknown",
@@ -1214,7 +1225,7 @@
       "depends_on": [
         "adre/core/config.py"
       ],
-      "hash": "ba98eafae3b1128e355bc135e082c42ddc3b82730c08c115677be7c60ec38cc6",
+      "hash": "24a83c8785c870bb05a6e927ecf185dada94162e6013f8b50bbe38a3b40f907a",
       "language": "python",
       "path": "adre/core/declared.py",
       "role": "unknown",
@@ -1293,7 +1304,7 @@
         "adre/core/rules_shared.py",
         "adre/core/snapshots.py"
       ],
-      "hash": "b96622fa8cf7a7f99d5f3185063f01b5a7bc588dbe2c8c845cfa0879155bd29c",
+      "hash": "d70d4793a845e830d3551879ceefbb551caa7723813b949a864570bb4857f71c",
       "language": "python",
       "path": "adre/core/git_intelligence.py",
       "role": "unknown",
@@ -1318,7 +1329,7 @@
       "depends_on": [
         "adre/core/pr_review.py"
       ],
-      "hash": "06179f8b8c70b9c2321ba4a1f1414a4f000ead89be0104aa7fe0e590bd46f9e3",
+      "hash": "69a162fd5dd2e43ec9ab021831e5af02e711287b7423abaf936d3eaa53db3c86",
       "language": "python",
       "path": "adre/core/github_check.py",
       "role": "unknown",
@@ -1392,7 +1403,7 @@
         "adre/core/rules_shared.py",
         "adre/core/snapshots.py"
       ],
-      "hash": "57fdf45852e380fa3f4ce1d4f7765ee1fd66098ea1b09793b5c812e32c6aafd9",
+      "hash": "074352ad9a2d42078ed199caff71d5d9ccf43876aff298dd31b24d3138ccfc85",
       "language": "python",
       "path": "adre/core/pr_intelligence.py",
       "role": "unknown",
@@ -1422,7 +1433,7 @@
         "adre/core/git_intelligence.py",
         "adre/parsers/__init__.py"
       ],
-      "hash": "8540776b7f6886df1695033fd4648f6546f69f521310cf84360e828c99acf16c",
+      "hash": "6d1d17c41323b002a5eb4fb08fe34ec5ac40f8ffb6de793fba18f228d9aad97c",
       "language": "python",
       "path": "adre/core/pr_review.py",
       "role": "unknown",
@@ -1508,7 +1519,7 @@
         "adre/core/config.py",
         "adre/core/git_intelligence.py"
       ],
-      "hash": "144f64ec7b6c34a7b256f1338917f3e9cc5a47eb04253e7a7ee8040b2ee5f1ca",
+      "hash": "ecfb63984da930d49c15dc7e42408ebbfb7077ca96afffa2d514c7c32fb17c35",
       "language": "python",
       "path": "adre/core/repositories.py",
       "role": "unknown",
@@ -1547,9 +1558,10 @@
       "cluster": "adre",
       "depended_on_by_count": 1,
       "depends_on": [
+        "adre/__init__.py",
         "adre/core/config.py"
       ],
-      "hash": "d79d8b04622beeafeb0f0620f21c76bb35273525048f8ac86f17c2ca13042952",
+      "hash": "b184f8a7a124af6dfb0f525473fc2289d2a6e7b1ab4a098ef4dc62551547a09f",
       "language": "python",
       "path": "adre/core/sarif.py",
       "role": "unknown",
@@ -1568,7 +1580,7 @@
       "depends_on": [
         "adre/parsers/__init__.py"
       ],
-      "hash": "736a6741b753496d65fc555ba3fd2e5a4ac9c1e858e8774c6ea102a1ebb47a66",
+      "hash": "2517f1b104ee5c42789aa90c7528f4832f865d1dc04f86df05b95b62faf23a03",
       "language": "python",
       "path": "adre/core/scope.py",
       "role": "unknown",
@@ -1843,7 +1855,7 @@
         "adre/graph/dependencies.py",
         "adre/reports/architecture.py"
       ],
-      "hash": "a920d3f9c60e8b5538eecc9deb15460d51ba28fbf5646fb0e370b9b22dde4244",
+      "hash": "3bcbdcf8014bf59ce40b3719b5001d21fe81e6860669d329481d91e1d71a3550",
       "language": "python",
       "path": "adre/web.py",
       "role": "unknown",
@@ -1993,7 +2005,7 @@
   "persistence_access": [],
   "project_root": ".",
   "repository": "ADRE",
-  "saved_at": "2026-12-05T16:44:51+00:00",
+  "saved_at": "2026-12-05T17:09:56+00:00",
   "schema_version": 1,
   "scope": {
     "analyzed_file_count": 41,
@@ -2041,8 +2053,8 @@
       "adre/web.py"
     ],
     "excluded_directories": [
-      ".architect",
-      ".architect_repositories",
+      ".adre",
+      ".adre_repositories",
       ".git",
       ".idea",
       ".mypy_cache",
@@ -2081,66 +2093,36 @@
     "expand_related": true,
     "expanded_files": [],
     "incremental": {
-      "added": 41,
-      "added_files": [
+      "added": 0,
+      "added_files": [],
+      "cache_reason": "ok",
+      "cache_used": true,
+      "changed": 14,
+      "changed_files": [
         "adre/__init__.py",
-        "adre/analyzers/__init__.py",
-        "adre/analyzers/architecture.py",
-        "adre/analyzers/findings.py",
-        "adre/analyzers/inference.py",
         "adre/cli.py",
-        "adre/core/__init__.py",
         "adre/core/accepted.py",
-        "adre/core/adaptive.py",
         "adre/core/baseline.py",
         "adre/core/config.py",
-        "adre/core/decision_engine.py",
         "adre/core/declared.py",
-        "adre/core/evolution_intelligence.py",
-        "adre/core/explainer.py",
         "adre/core/git_intelligence.py",
         "adre/core/github_check.py",
-        "adre/core/incremental.py",
-        "adre/core/layers.py",
         "adre/core/pr_intelligence.py",
         "adre/core/pr_review.py",
-        "adre/core/prioritization.py",
-        "adre/core/project.py",
-        "adre/core/refactor_intelligence.py",
         "adre/core/repositories.py",
-        "adre/core/rules_shared.py",
         "adre/core/sarif.py",
         "adre/core/scope.py",
-        "adre/core/snapshots.py",
-        "adre/core/stability_intelligence.py",
-        "adre/graph/__init__.py",
-        "adre/graph/dependencies.py",
-        "adre/parsers/__init__.py",
-        "adre/parsers/go.py",
-        "adre/parsers/javascript.py",
-        "adre/parsers/jvm.py",
-        "adre/parsers/python.py",
-        "adre/reports/__init__.py",
-        "adre/reports/architecture.py",
-        "adre/rules.py",
         "adre/web.py"
       ],
-      "cache_reason": "cache analyzer version mismatch",
-      "cache_used": false,
-      "changed": 0,
-      "changed_files": [],
       "deleted": 0,
       "deleted_files": [],
       "discovered": 41,
-      "invalidated": 41,
+      "invalidated": 29,
       "invalidated_files": [
         "adre/__init__.py",
-        "adre/analyzers/__init__.py",
         "adre/analyzers/architecture.py",
         "adre/analyzers/findings.py",
-        "adre/analyzers/inference.py",
         "adre/cli.py",
-        "adre/core/__init__.py",
         "adre/core/accepted.py",
         "adre/core/adaptive.py",
         "adre/core/baseline.py",
@@ -2155,57 +2137,52 @@
         "adre/core/layers.py",
         "adre/core/pr_intelligence.py",
         "adre/core/pr_review.py",
-        "adre/core/prioritization.py",
         "adre/core/project.py",
-        "adre/core/refactor_intelligence.py",
         "adre/core/repositories.py",
         "adre/core/rules_shared.py",
         "adre/core/sarif.py",
         "adre/core/scope.py",
         "adre/core/snapshots.py",
         "adre/core/stability_intelligence.py",
-        "adre/graph/__init__.py",
         "adre/graph/dependencies.py",
         "adre/parsers/__init__.py",
-        "adre/parsers/go.py",
-        "adre/parsers/javascript.py",
-        "adre/parsers/jvm.py",
-        "adre/parsers/python.py",
-        "adre/reports/__init__.py",
         "adre/reports/architecture.py",
-        "adre/rules.py",
         "adre/web.py"
       ],
-      "parsed": 41,
+      "parsed": 14,
       "parsed_files": [
         "adre/__init__.py",
+        "adre/cli.py",
+        "adre/core/accepted.py",
+        "adre/core/baseline.py",
+        "adre/core/config.py",
+        "adre/core/declared.py",
+        "adre/core/git_intelligence.py",
+        "adre/core/github_check.py",
+        "adre/core/pr_intelligence.py",
+        "adre/core/pr_review.py",
+        "adre/core/repositories.py",
+        "adre/core/sarif.py",
+        "adre/core/scope.py",
+        "adre/web.py"
+      ],
+      "reused": 27,
+      "reused_files": [
         "adre/analyzers/__init__.py",
         "adre/analyzers/architecture.py",
         "adre/analyzers/findings.py",
         "adre/analyzers/inference.py",
-        "adre/cli.py",
         "adre/core/__init__.py",
-        "adre/core/accepted.py",
         "adre/core/adaptive.py",
-        "adre/core/baseline.py",
-        "adre/core/config.py",
         "adre/core/decision_engine.py",
-        "adre/core/declared.py",
         "adre/core/evolution_intelligence.py",
         "adre/core/explainer.py",
-        "adre/core/git_intelligence.py",
-        "adre/core/github_check.py",
         "adre/core/incremental.py",
         "adre/core/layers.py",
-        "adre/core/pr_intelligence.py",
-        "adre/core/pr_review.py",
         "adre/core/prioritization.py",
         "adre/core/project.py",
         "adre/core/refactor_intelligence.py",
-        "adre/core/repositories.py",
         "adre/core/rules_shared.py",
-        "adre/core/sarif.py",
-        "adre/core/scope.py",
         "adre/core/snapshots.py",
         "adre/core/stability_intelligence.py",
         "adre/graph/__init__.py",
@@ -2217,11 +2194,8 @@
         "adre/parsers/python.py",
         "adre/reports/__init__.py",
         "adre/reports/architecture.py",
-        "adre/rules.py",
-        "adre/web.py"
-      ],
-      "reused": 0,
-      "reused_files": []
+        "adre/rules.py"
+      ]
     },
     "indexed_file_count": 41,
     "languages": {

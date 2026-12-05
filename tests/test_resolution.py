@@ -19,7 +19,7 @@ SCRATCH = os.path.join(ROOT, ".test-scratch")
 class TreeCase(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-resolution-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-resolution-", dir=SCRATCH)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)

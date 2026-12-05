@@ -130,7 +130,7 @@ def build_analysis_scope(
         "selection_mode": "subset" if selected_paths else "repository",
         "excluded_directories": sorted(
             {directory for directory in (
-                "node_modules", ".git", "dist", "build", "venv", ".venv", "__pycache__", ".architect"
+                "node_modules", ".git", "dist", "build", "venv", ".venv", "__pycache__", ".adre"
             )}
         ),
     }

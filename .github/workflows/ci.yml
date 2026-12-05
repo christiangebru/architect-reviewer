@@ -34,5 +34,5 @@ jobs:
       - name: Smoke-test installed CLI
         working-directory: ${{ runner.temp }}
         run: |
-          architect --version
-          architect analyze "$GITHUB_WORKSPACE/examples/layered_python"
+          adre --version
+          adre analyze "$GITHUB_WORKSPACE/examples/layered_python"

@@ -43,16 +43,16 @@ def git(cwd, args):
 
 def init_repo(root):
     git(root, ["init", "--template=", "-b", "main"])
-    git(root, ["config", "user.email", "architect@test.local"])
-    git(root, ["config", "user.name", "Architect Test"])
+    git(root, ["config", "user.email", "adre@test.local"])
+    git(root, ["config", "user.name", "ADRE Test"])
     git(root, ["config", "commit.gpgsign", "false"])
     git(root, ["config", "core.hooksPath", os.devnull])
 
 
 def commit_all(root, message):
     git(root, ["add", "-A"])
-    baseline = os.path.join(".architect", "baseline.json")
-    if os.path.isfile(os.path.join(root, ".architect", "baseline.json")):
+    baseline = os.path.join(".adre", "baseline.json")
+    if os.path.isfile(os.path.join(root, ".adre", "baseline.json")):
         git(root, ["add", "-f", baseline])
     git(root, ["commit", "-m", message])
     return subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
@@ -61,7 +61,7 @@ def commit_all(root, message):
 class PullRequestReviewTests(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-pr-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-pr-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
         init_repo(self.root)
         analysis = analyze_project_architecture(self.root)
@@ -161,7 +161,7 @@ class PullRequestReviewTests(unittest.TestCase):
             self.assertNotIn("repository_bypass", types)
 
     def test_missing_baseline_is_required(self):
-        os.remove(os.path.join(self.root, ".architect", "baseline.json"))
+        os.remove(os.path.join(self.root, ".adre", "baseline.json"))
         git(self.root, ["add", "-A"])
         missing = commit_all(self.root, "drop baseline")
         write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
@@ -171,7 +171,7 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertIn("BASELINE REQUIRED", format_github_check(result))
 
     def test_invalid_baseline_is_reported(self):
-        path = os.path.join(self.root, ".architect", "baseline.json")
+        path = os.path.join(self.root, ".adre", "baseline.json")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("{not json")
         git(self.root, ["add", "-A"])
@@ -182,12 +182,12 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(result["status"], BASELINE_INVALID)
 
     def test_unsupported_baseline_schema_is_invalid(self):
-        path = os.path.join(self.root, ".architect", "baseline.json")
+        path = os.path.join(self.root, ".adre", "baseline.json")
         analysis = analyze_project_architecture(self.root)
         baseline = dict(analysis["architecture"])
         baseline["schema_version"] = BASELINE_SCHEMA_VERSION + 20
         save_architecture_baseline(baseline, destination=path)
-        git(self.root, ["add", "-f", os.path.join(".architect", "baseline.json")])
+        git(self.root, ["add", "-f", os.path.join(".adre", "baseline.json")])
         unsupported = commit_all(self.root, "unsupported schema")
         write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
@@ -321,7 +321,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
 
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
-        self.root = tempfile.mkdtemp(prefix="architect-base-tree-", dir=SCRATCH)
+        self.root = tempfile.mkdtemp(prefix="adre-base-tree-", dir=SCRATCH)
         write_tree(self.root, CLEAN_LAYERED)
         init_repo(self.root)
         analysis = analyze_project_architecture(self.root)
@@ -425,21 +425,21 @@ class BaseTreeComparisonTests(unittest.TestCase):
         self.assertIn("cycle", {item["issue_type"] for item in result["drift"]})
 
     def test_project_in_subdirectory_maps_renames(self):
-        sub_root = tempfile.mkdtemp(prefix="architect-base-tree-sub-", dir=SCRATCH)
+        sub_root = tempfile.mkdtemp(prefix="adre-base-tree-sub-", dir=SCRATCH)
         try:
             project = os.path.join(sub_root, "backend")
             write_tree(project, CLEAN_LAYERED)
             init_repo(sub_root)
             save_architecture_baseline(analyze_project_architecture(project)["architecture"])
             git(sub_root, ["add", "-A"])
-            git(sub_root, ["add", "-f", os.path.join("backend", ".architect", "baseline.json")])
+            git(sub_root, ["add", "-f", os.path.join("backend", ".adre", "baseline.json")])
             git(sub_root, ["commit", "-m", "baseline"])
             base = git(sub_root, ["rev-parse", "HEAD"]).stdout.strip()
             git_mv(sub_root, "backend/services/user_service.py", "backend/services/user_svc.py")
             replace_in(project, "controllers/user_controller.py", "user_service", "user_svc")
             git(sub_root, ["commit", "-am", "rename"])
             head = git(sub_root, ["rev-parse", "HEAD"]).stdout.strip()
-            result = review_pull_request(project, base, head, baseline_path=".architect/baseline.json")
+            result = review_pull_request(project, base, head, baseline_path=".adre/baseline.json")
             self.assertEqual(result["status"], PASS, result["drift"])
             self.assertEqual(result["comparison_mode"], "base_tree")
             self.assertEqual(

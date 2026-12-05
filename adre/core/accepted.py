@@ -1,4 +1,4 @@
-"""Accepted architecture exceptions: `.architect/accepted.json`.
+"""Accepted architecture exceptions: `.adre/accepted.json`.
 
 Lets a team record an intentional boundary crossing, with a reason, instead
 of re-saving the whole baseline. The file lives in the repository, so adding

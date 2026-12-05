@@ -175,12 +175,12 @@ class FixtureArchitectureTests(unittest.TestCase):
 
 class BaselinePersistenceTests(unittest.TestCase):
     def test_save_load_and_identical_review_has_no_drift(self):
-        temp = tempfile.mkdtemp(prefix="architect-baseline-")
+        temp = tempfile.mkdtemp(prefix="adre-baseline-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
             path = save_architecture_baseline(analysis["architecture"])
-            self.assertTrue(path.endswith(os.path.join(".architect", "baseline.json")))
+            self.assertTrue(path.endswith(os.path.join(".adre", "baseline.json")))
             loaded = load_architecture_baseline(path)
             comparison = compare_to_baseline(loaded, analysis)
             self.assertTrue(loaded["enough_structure"])
@@ -190,7 +190,7 @@ class BaselinePersistenceTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_new_layer_skip_is_reported_as_drift(self):
-        temp = tempfile.mkdtemp(prefix="architect-skip-")
+        temp = tempfile.mkdtemp(prefix="adre-skip-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
@@ -213,7 +213,7 @@ class BaselinePersistenceTests(unittest.TestCase):
             shutil.rmtree(temp)
 
     def test_new_repository_bypass_is_reported_as_drift(self):
-        temp = tempfile.mkdtemp(prefix="architect-bypass-")
+        temp = tempfile.mkdtemp(prefix="adre-bypass-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
@@ -240,7 +240,7 @@ class BaselinePersistenceTests(unittest.TestCase):
         self.assertFalse(comparison["drift"])
 
     def test_relative_destination_cannot_escape_project(self):
-        temp = tempfile.mkdtemp(prefix="architect-escape-")
+        temp = tempfile.mkdtemp(prefix="adre-escape-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
@@ -285,7 +285,7 @@ class FastAPIBaselineTests(unittest.TestCase):
     def test_review_page_reports_baseline_verdict(self):
         from adre.web import review_against_baseline
 
-        temp = tempfile.mkdtemp(prefix="architect-review-ui-")
+        temp = tempfile.mkdtemp(prefix="adre-review-ui-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
@@ -302,12 +302,12 @@ class CLIBaselineTests(unittest.TestCase):
         import subprocess
 
         python = sys.executable
-        architect = os.path.join(ROOT, "architect")
+        adre_bin = os.path.join(ROOT, "bin", "adre")
         env = dict(os.environ)
         env["PYTHONPATH"] = ROOT
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         result = subprocess.run(
-            [python, architect, "analyze", os.path.join(EXAMPLES, "generic_python")],
+            [python, adre_bin, "analyze", os.path.join(EXAMPLES, "generic_python")],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -323,15 +323,15 @@ class CLIBaselineTests(unittest.TestCase):
         import subprocess
 
         python = sys.executable
-        architect = os.path.join(ROOT, "architect")
+        adre_bin = os.path.join(ROOT, "bin", "adre")
         env = dict(os.environ)
         env["PYTHONPATH"] = ROOT
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        temp = tempfile.mkdtemp(prefix="architect-cli-")
+        temp = tempfile.mkdtemp(prefix="adre-cli-")
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline = subprocess.run(
-                [python, architect, "baseline", temp],
+                [python, adre_bin, "baseline", temp],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,
@@ -339,9 +339,9 @@ class CLIBaselineTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(baseline.returncode, 0, baseline.stderr)
-            self.assertTrue(os.path.isfile(os.path.join(temp, ".architect", "baseline.json")))
+            self.assertTrue(os.path.isfile(os.path.join(temp, ".adre", "baseline.json")))
             review = subprocess.run(
-                [python, architect, "review", temp],
+                [python, adre_bin, "review", temp],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,

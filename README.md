@@ -2,7 +2,7 @@
 
 **Zero-config architecture guardrails for pull requests.** ADRE learns the architecture your repository already follows, then fails a pull request only when *that pull request* breaks it: a controller reaching past the service layer into a repository, a reversed dependency, direct database access outside the persistence layer, a new import cycle.
 
-- **No rules to write.** Layers and dependency directions are inferred from the code and saved as a reviewable baseline. If you do want rules, declare them in `.architect/architecture.json`, and they are enforced even where inference finds nothing.
+- **No rules to write.** Layers and dependency directions are inferred from the code and saved as a reviewable baseline. If you do want rules, declare them in `.adre/architecture.json`, and they are enforced even where inference finds nothing.
 - **Only new drift.** The PR head is compared with its base commit, renames included, so existing debt and unrelated files never fail a PR.
 - **Deterministic and explained.** Every finding names the changed import, the established path it breaks, the evidence and a confidence. No LLM in the loop.
 - **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The CLI has no dependencies.
@@ -62,54 +62,56 @@ Unsupported languages are counted and skipped. Repository source is never execut
 ## Install
 
 ```
-pip install "git+https://github.com/<owner>/ADRE"            # CLI only, no dependencies
-pip install "adre[web] @ git+https://github.com/<owner>/ADRE"  # plus the local web UI
+pip install adre-cli            # CLI only, no dependencies
+pip install "adre-cli[web]"     # plus the local web UI
 ```
 
-This installs the `architect` command. From a source checkout, `./architect` runs the same CLI without installing anything.
+Until the first PyPI release is published, install from GitHub instead: `pip install "git+https://github.com/christiangebru/architect-reviewer@v0.1.0"`.
+
+This installs the `adre` command (the package is `adre-cli` because `adre` is taken on PyPI). From a source checkout, `./bin/adre` runs the same CLI without installing anything.
 
 ## CLI
 
 Analyze current code (does not save a baseline):
 
 ```
-architect analyze ./my-repository
-architect analyze ./my-repository --select src/controllers
+adre analyze ./my-repository
+adre analyze ./my-repository --select src/controllers
 ```
 
 Save the accepted architecture:
 
 ```
-architect baseline ./my-repository
+adre baseline ./my-repository
 ```
 
-This writes `.architect/baseline.json`. Commit that file on the default branch.
+This writes `.adre/baseline.json`. Commit that file on the default branch.
 
 Compare the current tree against a saved baseline:
 
 ```
-architect review ./my-repository
-architect review ./my-repository --against .architect/baseline.json
+adre review ./my-repository
+adre review ./my-repository --against .adre/baseline.json
 ```
 
 Start the local web UI (needs the `web` extra; binds to 127.0.0.1 by default):
 
 ```
-architect web --port 8000
+adre web --port 8000
 ```
 
 Review a pull request (current checkout is HEAD):
 
 ```
-architect pr-review <base-sha-or-branch> HEAD
-architect pr-check origin/main HEAD
+adre pr-review <base-sha-or-branch> HEAD
+adre pr-check origin/main HEAD
 ```
 
 Statuses:
 
 - `PASS` (exit 0) — no new drift versus the accepted baseline
 - `DRIFT` (exit 2) — new architectural drift in the PR
-- `BASELINE_REQUIRED` (exit 3) — no `.architect/baseline.json` on the base ref
+- `BASELINE_REQUIRED` (exit 3) — no `.adre/baseline.json` on the base ref
 - `BASELINE_INVALID` (exit 1) — baseline could not be loaded
 - `ERROR` (exit 1) — git or analysis failure
 
@@ -141,19 +143,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the base commit and merge base must exist
-      - uses: <owner>/ADRE@<tag>  # or a commit SHA
+      - uses: christiangebru/architect-reviewer@v0.1.0  # or @v0 for the latest 0.x, or a commit SHA
         with:
           path: .                 # project directory inside the repository
 ```
 
-The action compares the checked-out PR tree with the base commit, using `.architect/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `accepted-count` and `sarif-file`.
+The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `accepted-count` and `sarif-file`.
 
 | Input | Default | |
 |---|---|---|
 | `path` | `.` | Project directory to analyze |
 | `base` | PR base SHA | Base commit or ref |
 | `head` | `github.sha` | Checked-out commit |
-| `baseline` | base commit's `.architect/baseline.json` | Baseline file |
+| `baseline` | base commit's `.adre/baseline.json` | Baseline file |
 | `sarif-file` | (none) | Also write SARIF 2.1.0 here |
 | `python-version` | `3.12` | Python used to run ADRE |
 | `setup-python` | `true` | `false` uses the runner's Python |
@@ -161,7 +163,7 @@ The action compares the checked-out PR tree with the base commit, using `.archit
 To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
 
 ```yaml
-      - uses: <owner>/ADRE@<tag>
+      - uses: christiangebru/architect-reviewer@v0.1.0
         id: adre
         with:
           sarif-file: adre.sarif
@@ -175,20 +177,20 @@ To show findings in GitHub code scanning, write SARIF and upload it even when th
 Commit a baseline on the default branch before relying on CI:
 
 ```
-architect baseline .
-git add .architect/baseline.json
+adre baseline .
+git add .adre/baseline.json
 git commit -m "Save architecture baseline"
 ```
 
-`.architect/baseline.json` and `.architect/accepted.json` are meant to be committed. `.architect/parse-cache.json` stays local and is gitignored.
+`.adre/baseline.json` and `.adre/accepted.json` are meant to be committed. `.adre/parse-cache.json` stays local and is gitignored.
 
 `pr-review` analyzes the current checkout. In CI that is the pull request merge commit (`github.sha`). Locally, check out the PR head first.
 
 Machine-readable output for other CI systems:
 
 ```
-architect pr-review origin/main HEAD --format json
-architect pr-review origin/main HEAD --sarif adre.sarif
+adre pr-review origin/main HEAD --format json
+adre pr-review origin/main HEAD --sarif adre.sarif
 ```
 
 ---
@@ -216,7 +218,7 @@ Not drift:
 
 ## Accepting an intentional crossing
 
-Record intentional exceptions in `.architect/accepted.json` instead of re-saving the whole baseline:
+Record intentional exceptions in `.adre/accepted.json` instead of re-saving the whole baseline:
 
 ```json
 {
@@ -237,11 +239,11 @@ Record intentional exceptions in `.architect/accepted.json` instead of re-saving
 - `reason` is required.
 - Entries that no longer match any dependency, database import or cycle group are listed as **stale** in `review` and in the PR check. Add `"fail_on_stale": true` next to `"accepted"` to make stale entries fail the check, so old exceptions cannot quietly hide a future regression.
 
-`review` and `pr-review` read the file from the checked-out tree, so a pull request can accept its own crossing. That change is part of the PR diff, the check summary lists every accepted finding with its reason, and it calls out PRs that edit `accepted.json`. Protect `.architect/` with CODEOWNERS if exceptions need a specific reviewer. An invalid file fails the check rather than being ignored.
+`review` and `pr-review` read the file from the checked-out tree, so a pull request can accept its own crossing. That change is part of the PR diff, the check summary lists every accepted finding with its reason, and it calls out PRs that edit `accepted.json`. Protect `.adre/` with CODEOWNERS if exceptions need a specific reviewer. An invalid file fails the check rather than being ignored.
 
 ## Declaring the intended architecture
 
-Inference needs repeated structure to work. To state the architecture you want, add `.architect/architecture.json`:
+Inference needs repeated structure to work. To state the architecture you want, add `.adre/architecture.json`:
 
 ```json
 {
@@ -267,7 +269,7 @@ Inference needs repeated structure to work. To state the architecture you want, 
 
 ## Incremental analysis
 
-Unchanged files are reused from `.architect/parse-cache.json` by content hash. Changed and added files are reparsed. The accepted baseline and the parse cache are separate files. `analyze` never overwrites the accepted baseline.
+Unchanged files are reused from `.adre/parse-cache.json` by content hash. Changed and added files are reparsed. The accepted baseline and the parse cache are separate files. `analyze` never overwrites the accepted baseline.
 
 ---
 

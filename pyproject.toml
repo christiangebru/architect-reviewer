@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "adre"
+name = "adre-cli"
 dynamic = ["version"]
 description = "Architecture Drift Review Engine: learn a repository's architecture and flag pull requests that drift from it."
 readme = "README.md"
@@ -21,11 +21,16 @@ classifiers = [
 [project.optional-dependencies]
 web = ["fastapi>=0.110", "uvicorn>=0.27"]
 
+[project.urls]
+Homepage = "https://github.com/christiangebru/architect-reviewer"
+Issues = "https://github.com/christiangebru/architect-reviewer/issues"
+Changelog = "https://github.com/christiangebru/architect-reviewer/blob/main/CHANGELOG.md"
+
 [project.scripts]
-architect = "adre.cli:main"
+adre = "adre.cli:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "adre.core.config.ANALYZER_VERSION" }
+version = { attr = "adre.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["adre", "adre.*"]

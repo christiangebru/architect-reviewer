@@ -1122,7 +1122,7 @@ def _compare_inferred(baseline, analysis, reference=None, renames=None):
 def compare_to_baseline(baseline, analysis, reference=None, renames=None, declared=None):
     """Compare against the inferred baseline and, if given, declared rules.
 
-    `declared` is a parsed `.architect/architecture.json` (see
+    `declared` is a parsed `.adre/architecture.json` (see
     adre.core.declared). Its findings are added whether or not inference
     found enough structure, and replace inferred findings for the same edge.
     """

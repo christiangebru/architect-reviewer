@@ -10,8 +10,8 @@ from adre.core.config import SOURCE_WALK_LIMIT
 from adre.core.git_intelligence import run_git_command
 
 
-REGISTRY_FILE = os.path.realpath(os.path.join(os.getcwd(), ".architect_repositories.json"))
-TEMP_REPOSITORY_ROOT = os.path.realpath(os.path.join(os.getcwd(), ".architect_repositories"))
+REGISTRY_FILE = os.path.realpath(os.path.join(os.getcwd(), ".adre_repositories.json"))
+TEMP_REPOSITORY_ROOT = os.path.realpath(os.path.join(os.getcwd(), ".adre_repositories"))
 SOURCE_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".rb", ".php",
     ".cs", ".cpp", ".c", ".h", ".hpp", ".swift", ".kt", ".kts", ".scala",
@@ -56,7 +56,7 @@ def has_source_files(path):
             directory for directory in dirs
             if directory not in {
                 ".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build",
-                ".architect_repositories", "coverage",
+                ".adre_repositories", "coverage",
             } and not directory.startswith(".")
         ]
         for file_name in files:
