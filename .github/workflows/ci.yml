@@ -23,10 +23,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # The CLI and engine use only the standard library. FastAPI is needed
-      # only for the optional web UI tests.
-      - name: Install web UI dependencies
-        run: pip install -r requirements.txt
+      # The CLI and engine use only the standard library. The web extra adds
+      # FastAPI for the optional web UI tests.
+      - name: Install package
+        run: pip install ".[web]"
 
       - name: Run tests
         run: python -m unittest discover -v
+
+      - name: Smoke-test installed CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          architect --version
+          architect analyze "$GITHUB_WORKSPACE/examples/layered_python"

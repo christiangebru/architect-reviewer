@@ -2,12 +2,12 @@ import os
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from core.layers import label_file
-from core.scope import resolve_selected_paths
-from graph.dependencies import build_graph, build_project_index, detect_cycles
-from parsers import parse_source_file
-from parsers.python import absolute_python_module
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.core.layers import label_file
+from adre.core.scope import resolve_selected_paths
+from adre.graph.dependencies import build_graph, build_project_index, detect_cycles
+from adre.parsers import parse_source_file
+from adre.parsers.python import absolute_python_module
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

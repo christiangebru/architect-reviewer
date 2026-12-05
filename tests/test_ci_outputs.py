@@ -9,12 +9,12 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from analyzers.architecture import analyze_project_architecture
-from cli import main as cli_main
-from core.baseline import save_architecture_baseline
-from core.github_check import github_annotations, workflow_command, write_step_outputs
-from core.pr_review import DRIFT, PASS
-from core.sarif import build_sarif, finding_fingerprint
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.cli import main as cli_main
+from adre.core.baseline import save_architecture_baseline
+from adre.core.github_check import github_annotations, workflow_command, write_step_outputs
+from adre.core.pr_review import DRIFT, PASS
+from adre.core.sarif import build_sarif, finding_fingerprint
 from tests.test_baseline import CLEAN_LAYERED, write_tree
 from tests.test_pr_review import SCRATCH, git, init_repo
 

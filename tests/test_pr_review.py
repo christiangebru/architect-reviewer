@@ -6,12 +6,12 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from analyzers.architecture import analyze_project_architecture
-from cli import print_pr_review
-from core.baseline import save_architecture_baseline
-from core.config import BASELINE_SCHEMA_VERSION
-from core.github_check import format_github_check, github_annotations
-from core.pr_review import (
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.cli import print_pr_review
+from adre.core.baseline import save_architecture_baseline
+from adre.core.config import BASELINE_SCHEMA_VERSION
+from adre.core.github_check import format_github_check, github_annotations
+from adre.core.pr_review import (
     BASELINE_INVALID,
     BASELINE_REQUIRED,
     DRIFT,
@@ -451,7 +451,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
 
     def test_base_analysis_failure_falls_back_to_baseline_snapshot(self):
         from unittest import mock
-        import core.pr_review as pr_review
+        import adre.core.pr_review as pr_review
 
         write_tree(self.root, {
             os.path.join("controllers", "admin_controller.py"): (
@@ -470,7 +470,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
 
 class GitSafetyTests(unittest.TestCase):
     def test_git_commands_disable_hooks(self):
-        from core.git_intelligence import git_argv
+        from adre.core.git_intelligence import git_argv
         argv = git_argv("/tmp/repo", ["status"])
         self.assertEqual(argv[0], "git")
         self.assertEqual(argv[1:3], ["-C", "/tmp/repo"])

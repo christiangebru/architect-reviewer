@@ -3,11 +3,11 @@ import shutil
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from analyzers.findings import relationship_confidence
-from core.baseline import compare_to_baseline, save_architecture_baseline
-from core.github_check import format_github_check
-from core.pr_review import (
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.analyzers.findings import relationship_confidence
+from adre.core.baseline import compare_to_baseline, save_architecture_baseline
+from adre.core.github_check import format_github_check
+from adre.core.pr_review import (
     BASELINE_INVALID,
     BASELINE_REQUIRED,
     DRIFT,
@@ -15,7 +15,7 @@ from core.pr_review import (
     PASS,
     review_pull_request,
 )
-from graph.dependencies import unique_module_suffix_match
+from adre.graph.dependencies import unique_module_suffix_match
 from tests.test_baseline import write_tree
 from tests.test_pr_review import SCRATCH, commit_all, init_repo
 

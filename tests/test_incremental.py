@@ -3,13 +3,13 @@ import shutil
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from core.baseline import (
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.core.baseline import (
     compare_to_baseline,
     load_architecture_baseline,
     save_architecture_baseline,
 )
-from core.config import ANALYZER_VERSION, BASELINE_SCHEMA_VERSION
+from adre.core.config import ANALYZER_VERSION, BASELINE_SCHEMA_VERSION
 from tests.test_baseline import CLEAN_LAYERED, EXAMPLES, findings_of, write_tree
 
 
@@ -217,7 +217,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
             saved = save_architecture_baseline(analysis["architecture"])
-            from core.baseline import resolve_baseline_path
+            from adre.core.baseline import resolve_baseline_path
             resolved = resolve_baseline_path(temp, saved)
             self.assertEqual(resolved, os.path.realpath(saved))
             rel = os.path.relpath(saved, os.getcwd())

@@ -8,13 +8,13 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from analyzers.architecture import analyze_project_architecture
-from cli import main as cli_main
-from core.accepted import apply_accepted, parse_accepted, rule_matches
-from core.baseline import save_architecture_baseline
-from core.github_check import format_github_check
-from core.layers import label_file, persistence_import_hits
-from core.pr_review import DRIFT, ERROR, PASS, review_pull_request
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.cli import main as cli_main
+from adre.core.accepted import apply_accepted, parse_accepted, rule_matches
+from adre.core.baseline import save_architecture_baseline
+from adre.core.github_check import format_github_check
+from adre.core.layers import label_file, persistence_import_hits
+from adre.core.pr_review import DRIFT, ERROR, PASS, review_pull_request
 from tests.test_baseline import CLEAN_LAYERED, write_tree
 from tests.test_pr_review import commit_all, git, init_repo
 

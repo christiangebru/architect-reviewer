@@ -5,9 +5,9 @@ import shutil
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from core.baseline import compare_to_baseline
-from graph.dependencies import (
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.core.baseline import compare_to_baseline
+from adre.graph.dependencies import (
     build_graph,
     build_project_index,
     detect_cycle_groups,

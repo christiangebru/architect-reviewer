@@ -5,10 +5,10 @@ import shutil
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from core.baseline import compare_to_baseline
-from graph.dependencies import build_graph, build_project_index
-from parsers.javascript import parse_javascript_file, strip_comments
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.core.baseline import compare_to_baseline
+from adre.graph.dependencies import build_graph, build_project_index
+from adre.parsers.javascript import parse_javascript_file, strip_comments
 from tests.test_baseline import write_tree
 
 
@@ -255,7 +255,7 @@ class PythonResolutionTests(TreeCase):
             "app/services/s.py": "import os\n\nfrom app.repositories import user_repository\n",
             "app/repositories/user_repository.py": "X = 1\n",
         })
-        from analyzers.findings import import_line_for_file
+        from adre.analyzers.findings import import_line_for_file
         self.assertEqual(
             import_line_for_file(graph["app/services/s.py"], "app/repositories/user_repository.py"),
             3,

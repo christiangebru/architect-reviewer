@@ -10,3 +10,6 @@ snapshots/
 .architect_repositories.json
 .architect_repositories/
 **/.architect/parse-cache.json
+build/
+dist/
+*.egg-info/

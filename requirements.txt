@@ -1,2 +1,2 @@
-fastapi>=0.110
-uvicorn>=0.27
+# Development install: ADRE plus the optional web UI dependencies.
+-e .[web]

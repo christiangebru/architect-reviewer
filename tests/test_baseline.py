@@ -4,8 +4,8 @@ import shutil
 import tempfile
 import unittest
 
-from analyzers.architecture import analyze_project_architecture
-from core.baseline import (
+from adre.analyzers.architecture import analyze_project_architecture
+from adre.core.baseline import (
     compare_to_baseline,
     load_architecture_baseline,
     save_architecture_baseline,
@@ -267,7 +267,7 @@ except ImportError:
 @unittest.skipUnless(HAS_FASTAPI, "web UI tests need the optional fastapi dependency")
 class FastAPIBaselineTests(unittest.TestCase):
     def test_dashboard_renders_architecture_panel(self):
-        from main import dashboard
+        from adre.web import dashboard
 
         body = dashboard(path=os.path.join(EXAMPLES, "layered_python"))
         self.assertIn("Detected layers", body)
@@ -276,14 +276,14 @@ class FastAPIBaselineTests(unittest.TestCase):
         self.assertIn("What was analyzed", body)
 
     def test_review_without_baseline_returns_not_found(self):
-        from main import review_against_baseline
+        from adre.web import review_against_baseline
 
         response = review_against_baseline(path=os.path.join(EXAMPLES, "generic_python"))
         self.assertEqual(response.status_code, 404)
         self.assertIn("No baseline saved", response.body.decode())
 
     def test_review_page_reports_baseline_verdict(self):
-        from main import review_against_baseline
+        from adre.web import review_against_baseline
 
         temp = tempfile.mkdtemp(prefix="architect-review-ui-")
         try:

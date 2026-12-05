@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-from cli import main
+"""Run ADRE from a source checkout (used by the GitHub Action)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from adre.cli import main  # noqa: E402
 
 
 if __name__ == "__main__":

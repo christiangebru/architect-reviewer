@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adre"
+dynamic = ["version"]
+description = "Architecture Drift Review Engine: learn a repository's architecture and flag pull requests that drift from it."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "uvicorn>=0.27"]
+
+[project.scripts]
+architect = "adre.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "adre.core.config.ANALYZER_VERSION" }
+
+[tool.setuptools.packages.find]
+include = ["adre", "adre.*"]

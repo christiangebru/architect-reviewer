@@ -40,19 +40,28 @@ Unsupported languages are counted and skipped. Repository source is never execut
 
 ---
 
+## Install
+
+```
+pip install "git+https://github.com/<owner>/ADRE"            # CLI only, no dependencies
+pip install "adre[web] @ git+https://github.com/<owner>/ADRE"  # plus the local web UI
+```
+
+This installs the `architect` command. From a source checkout, `./architect` runs the same CLI without installing anything.
+
 ## CLI
 
 Analyze current code (does not save a baseline):
 
 ```
-./architect analyze ./my-repository
-./architect analyze ./my-repository --select src/controllers
+architect analyze ./my-repository
+architect analyze ./my-repository --select src/controllers
 ```
 
 Save the accepted architecture:
 
 ```
-./architect baseline ./my-repository
+architect baseline ./my-repository
 ```
 
 This writes `.architect/baseline.json`. Commit that file on the default branch.
@@ -60,15 +69,21 @@ This writes `.architect/baseline.json`. Commit that file on the default branch.
 Compare the current tree against a saved baseline:
 
 ```
-./architect review ./my-repository
-./architect review ./my-repository --against .architect/baseline.json
+architect review ./my-repository
+architect review ./my-repository --against .architect/baseline.json
+```
+
+Start the local web UI (needs the `web` extra; binds to 127.0.0.1 by default):
+
+```
+architect web --port 8000
 ```
 
 Review a pull request (current checkout is HEAD):
 
 ```
-./architect pr-review <base-sha-or-branch> HEAD
-./architect pr-check origin/main HEAD
+architect pr-review <base-sha-or-branch> HEAD
+architect pr-check origin/main HEAD
 ```
 
 Statuses:
@@ -141,7 +156,7 @@ To show findings in GitHub code scanning, write SARIF and upload it even when th
 Commit a baseline on the default branch before relying on CI:
 
 ```
-./architect baseline .
+architect baseline .
 git add .architect/baseline.json
 git commit -m "Save architecture baseline"
 ```
@@ -153,8 +168,8 @@ git commit -m "Save architecture baseline"
 Machine-readable output for other CI systems:
 
 ```
-./architect pr-review origin/main HEAD --format json
-./architect pr-review origin/main HEAD --sarif adre.sarif
+architect pr-review origin/main HEAD --format json
+architect pr-review origin/main HEAD --sarif adre.sarif
 ```
 
 ---
@@ -232,9 +247,10 @@ Unchanged files are reused from `.architect/parse-cache.json` by content hash. C
 
 ## Development
 
-The CLI and engine use only the Python standard library (3.9+). `requirements.txt` lists FastAPI and Uvicorn for the optional local web UI (`main.py`).
+The CLI and engine use only the Python standard library (3.9+). All code lives in the `adre` package; FastAPI and Uvicorn are only needed for the optional web UI (`adre/web.py`, extra `web`).
 
 ```
+pip install -e ".[web]"      # same as: pip install -r requirements.txt
 python3 -m unittest discover
 ```
 
