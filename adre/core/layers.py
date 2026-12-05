@@ -5,7 +5,8 @@ from collections import Counter
 
 ROLE_ALIASES = {
     "presentation": {
-        "routes", "routers", "api", "endpoints", "views", "controllers",
+        "routes", "routers", "api", "endpoints", "views", "controllers", "controller",
+        "handler", "rest",
         "pages", "screens", "components", "interface", "interfaces",
         "presentation", "presenters", "handlers",
     },
@@ -35,7 +36,7 @@ AMBIGUOUS_ROLE_TOKENS = {
 
 GENERIC_CLUSTER_NAMES = {
     "app", "src", "lib", "core", "pkg", "root", "source", "python", "js", "ts",
-    "backend", "frontend",
+    "backend", "frontend", "main", "java", "kotlin", "internal", "cmd", "com", "org",
 }
 
 FILENAME_ROLE_SUFFIXES = {
@@ -79,6 +80,19 @@ PERSISTENCE_IMPORTS = {
     "sequelize", "knex", "better-sqlite3", "@prisma/client",
 }
 
+# Database packages identified by a dotted (JVM, Django) or slashed (Go) prefix.
+PERSISTENCE_PREFIXES = (
+    "django.db",
+    "java.sql", "javax.sql", "javax.persistence", "jakarta.persistence",
+    "org.hibernate", "org.springframework.jdbc", "org.springframework.data.jpa",
+    "org.springframework.data.mongodb", "org.jooq", "org.mybatis", "com.mongodb",
+    "androidx.room", "org.jetbrains.exposed",
+    "database/sql", "gorm.io/gorm", "github.com/jmoiron/sqlx", "github.com/jackc/pgx",
+    "github.com/lib/pq", "github.com/go-sql-driver/mysql", "go.mongodb.org/mongo-driver",
+    "github.com/mattn/go-sqlite3", "entgo.io/ent",
+)
+
+
 def persistence_import_hits(record):
     """Imports of a database driver or ORM package.
 
@@ -95,7 +109,12 @@ def persistence_import_hits(record):
         if detail.get("resolved"):
             continue
         root = module.split("/")[0].split(".")[0]
-        if module in PERSISTENCE_IMPORTS or root in PERSISTENCE_IMPORTS or module.startswith("django.db"):
+        if (
+            module in PERSISTENCE_IMPORTS
+            or root in PERSISTENCE_IMPORTS
+            or any(module == prefix or module.startswith(prefix + ".") or module.startswith(prefix + "/")
+                   for prefix in PERSISTENCE_PREFIXES)
+        ):
             hits.append(detail)
     return hits
 

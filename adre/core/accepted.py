@@ -33,6 +33,8 @@ from adre.core.config import BASELINE_DIRNAME
 
 ACCEPTED_FILENAME = "accepted.json"
 ISSUE_TYPES = {
+    "declared_violation",
+    "indirect_violation",
     "layer_skip",
     "layer_violation",
     "unexpected_dependency",
@@ -52,6 +54,8 @@ def accepted_rel_path():
 def parse_accepted(data, source=ACCEPTED_FILENAME):
     if not isinstance(data, dict) or not isinstance(data.get("accepted"), list):
         raise ValueError('{0} must be an object with an "accepted" list.'.format(source))
+    if not isinstance(data.get("fail_on_stale", False), bool):
+        raise ValueError('{0}: "fail_on_stale" must be true or false.'.format(source))
     rules = []
     for index, entry in enumerate(data["accepted"], start=1):
         where = "{0} entry {1}".format(source, index)
@@ -112,12 +116,16 @@ def _targets_for(finding):
     issue_type = finding.get("issue_type")
     if issue_type == "cycle":
         return finding.get("cycle_group") or finding.get("affected_files") or []
+    if issue_type == "indirect_violation":
+        return [finding.get("imported"), finding.get("chain_to")]
     return [finding.get("imported")]
 
 
 def _sources_for(finding):
     if finding.get("issue_type") == "cycle":
         return finding.get("joined_files") or [finding.get("file")]
+    if finding.get("issue_type") == "indirect_violation":
+        return [finding.get("file"), finding.get("chain_from")]
     return [finding.get("file")]
 
 
@@ -158,3 +166,60 @@ def apply_accepted(drift, rules):
         }
         accepted.append(item)
     return remaining, accepted
+
+
+EDGE_TYPES = {
+    "declared_violation", "indirect_violation", "layer_skip", "layer_violation", "unexpected_dependency",
+}
+
+
+def accepted_fail_on_stale(project_root):
+    """True when accepted.json sets "fail_on_stale": true."""
+    path = accepted_path(project_root)
+    if not os.path.isfile(path) or os.path.islink(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and data.get("fail_on_stale") is True
+
+
+def _rule_still_applies(rule, analysis):
+    types = set(rule["type"]) or (EDGE_TYPES | {"repository_bypass", "cycle"})
+    if types & EDGE_TYPES:
+        for source, targets in (analysis.get("resolved_graph") or {}).items():
+            if not fnmatchcase(_norm(source), rule["from"]):
+                continue
+            if any(rule["to"] == "*" or fnmatchcase(_norm(target), rule["to"]) for target in targets):
+                return True
+    architecture = analysis.get("architecture") or {}
+    if "repository_bypass" in types:
+        for item in architecture.get("persistence_access") or []:
+            if fnmatchcase(_norm(item.get("file")), rule["from"]) and (
+                rule["to"] == "*" or fnmatchcase(item.get("module") or "", rule["to"])
+            ):
+                return True
+    if "cycle" in types:
+        for group in architecture.get("cycle_groups") or analysis.get("cycle_groups") or []:
+            members = [_norm(item) for item in group]
+            if any(fnmatchcase(item, rule["from"]) for item in members) and (
+                rule["to"] == "*" or any(fnmatchcase(item, rule["to"]) for item in members)
+            ):
+                return True
+    return False
+
+
+def stale_accepted_rules(rules, analysis):
+    """Accepted entries that match nothing in the current code.
+
+    An entry is stale when no current dependency, database import or cycle
+    group it could apply to exists any more, i.e. the crossing it excused was
+    removed and the entry only hides a future regression.
+    """
+    return [
+        {key: rule[key] for key in ("index", "from", "to", "type", "reason")}
+        for rule in rules or []
+        if not _rule_still_applies(rule, analysis)
+    ]

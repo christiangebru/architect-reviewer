@@ -1,8 +1,25 @@
-# Architect Drift Reviewer
+# ADRE — Architecture Drift Review Engine
 
-A developer tool that understands the architecture a repository has actually established and detects architectural drift when the code changes.
+**Zero-config architecture guardrails for pull requests.** ADRE learns the architecture your repository already follows, then fails a pull request only when *that pull request* breaks it: a controller reaching past the service layer into a repository, a reversed dependency, direct database access outside the persistence layer, a new import cycle.
 
-It does not enforce a generic "best architecture." It learns the architecture demonstrated by the repository, saves that as a baseline, and reviews later changes against it.
+- **No rules to write.** Layers and dependency directions are inferred from the code and saved as a reviewable baseline. If you do want rules, declare them in `.architect/architecture.json`, and they are enforced even where inference finds nothing.
+- **Only new drift.** The PR head is compared with its base commit, renames included, so existing debt and unrelated files never fail a PR.
+- **Deterministic and explained.** Every finding names the changed import, the established path it breaks, the evidence and a confidence. No LLM in the loop.
+- **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The CLI has no dependencies.
+- **Python, JavaScript/TypeScript, Java, Kotlin and Go.**
+
+### How it compares
+
+| | Rules required | Gates PRs on new drift only | Indirect (chain) violations | Languages |
+|---|---|---|---|---|
+| **ADRE** | No (optional declared rules) | Yes, against the base commit | Yes, for declared layers | Python, JS/TS, Java, Kotlin, Go |
+| SonarQube architecture (2025+) | Yes, intended architecture | Through quality gates | Not documented | Java, C#, JS/TS, Python |
+| import-linter | Yes, contracts | No (whole-repo check, ignore list) | Yes | Python |
+| Tach | Yes, module config | No (whole-repo check) | Not documented | Python |
+| dependency-cruiser | Yes, rules | With a known-violations baseline | Via rules | JS/TS |
+| ArchUnit | Yes, tests in code | With frozen violation stores | Via rules | Java/JVM |
+
+ADRE is the option for teams that want guardrails on day one without writing an architecture spec first, and that review many AI-assisted pull requests. See [ROADMAP.md](ROADMAP.md) for what is next.
 
 ---
 
@@ -33,6 +50,8 @@ the reviewer reports architectural drift with the changed edge, the established 
 
 - Python (AST)
 - JavaScript / TypeScript (import analysis, including multi-line imports, `tsconfig.json` / `jsconfig.json` `baseUrl` and `paths` aliases, and ESM `./x.js` imports of `x.ts` sources)
+- Java and Kotlin (`package`/`import` analysis: fully qualified, static and wildcard imports, Kotlin aliases and top-level functions; JPA, Hibernate, JDBC, Spring Data and similar imports count as database access)
+- Go (import paths inside the module from the nearest `go.mod`; an import depends on every non-test file of that package; `database/sql`, GORM, pgx, sqlx and similar count as database access)
 
 Python `from package import module` resolves to the submodule file, including namespace packages without `__init__.py`.
 
@@ -216,8 +235,35 @@ Record intentional exceptions in `.architect/accepted.json` instead of re-saving
 - For `repository_bypass`, `to` matches the database module, e.g. `sqlite3`. For `cycle`, `from` must match every file that joined the cycle group and `to` matches any file in it.
 - `type` is optional: one of `layer_skip`, `layer_violation`, `unexpected_dependency`, `repository_bypass`, `cycle`, or a list.
 - `reason` is required.
+- Entries that no longer match any dependency, database import or cycle group are listed as **stale** in `review` and in the PR check. Add `"fail_on_stale": true` next to `"accepted"` to make stale entries fail the check, so old exceptions cannot quietly hide a future regression.
 
 `review` and `pr-review` read the file from the checked-out tree, so a pull request can accept its own crossing. That change is part of the PR diff, the check summary lists every accepted finding with its reason, and it calls out PRs that edit `accepted.json`. Protect `.architect/` with CODEOWNERS if exceptions need a specific reviewer. An invalid file fails the check rather than being ignored.
+
+## Declaring the intended architecture
+
+Inference needs repeated structure to work. To state the architecture you want, add `.architect/architecture.json`:
+
+```json
+{
+  "layers": [
+    {"name": "presentation", "paths": ["src/controllers/*", "src/routes/*"]},
+    {"name": "application", "paths": ["src/services/*"]},
+    {"name": "data", "paths": ["src/repositories/*"]}
+  ],
+  "strict": false,
+  "forbidden": [
+    {"from": "src/services/*", "to": "src/vendor_sdk/*", "reason": "Call vendors through the gateway."}
+  ]
+}
+```
+
+- Layers are listed top to bottom. A layer may import layers below it, never one above it, **directly or through a chain of other modules** (`indirect_violation`). With `"strict": true` a layer may only import the next layer down.
+- `forbidden` rules ban specific dependencies. Paths are glob patterns over project-relative paths; a file belongs to the first layer that matches it.
+- Declared rules work with or without a saved baseline. Without one, `review` checks every current dependency and `pr-review` checks what the PR adds.
+- `pr-review` reads the rules from the **base commit**, so a pull request cannot loosen the rules it is checked against; a PR that edits them gets a note that the change applies after merge. Exceptions for a single PR still go in `accepted.json`.
+- Declared findings replace inferred findings for the same import.
+
+---
 
 ## Incremental analysis
 
@@ -235,7 +281,8 @@ Unchanged files are reused from `.architect/parse-cache.json` by content hash. C
 - Database access means importing a driver or ORM package. Relative imports and imports that resolve to a project file (a local `pg.py`) are not database access.
 - GitHub annotations include a line number only when the parser recorded one. Missing lines are not invented.
 - Incremental reuse is parse-level; the graph and findings are still rebuilt from the mixed index.
-- Go, Java, C#, and Rust are not parsed yet.
+- C#, Ruby, PHP, Rust and Swift are not parsed yet. Java same-package references need no import, so they are not visible. Go `replace` directives are not followed.
+- Indirect violations are checked for declared layers only, and are skipped when a single comparison adds more than 500 new dependencies.
 - Only relative `extends` in `tsconfig.json` are followed; aliases defined in an npm-package base config are not resolved. Workspace package names (`@org/pkg` resolved through `node_modules` symlinks) are not resolved either.
 - Changing the analyzer version changes which edges are detected. `pr-review` analyzes both trees with the same version, so this is safe there; re-save the baseline before using `review` against an older baseline.
 - There is no LLM layer. Findings are deterministic and evidence-backed.
@@ -261,3 +308,9 @@ Web UI tests are skipped when FastAPI is not installed. CI runs the suite on Pyt
 ## Status
 
 Active product. The architecture baseline and PR review path are the source of truth for drift.
+
+---
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

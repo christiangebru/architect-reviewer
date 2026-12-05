@@ -1,0 +1,60 @@
+# ADRE roadmap
+
+Status as of December 2026. Items marked **(fixed)** were done in the same change that added this file.
+
+## Gaps against comparable tools
+
+| # | Gap | Status |
+|---|---|---|
+| 1 | No way to declare an intended architecture; ADRE could only infer one | **(fixed)** `.architect/architecture.json` declares layers and forbidden dependencies |
+| 2 | Only direct layer violations were caught, not chains (A → B → C) | **(fixed)** new indirect upward paths between declared layers are reported |
+| 3 | Unused entries in `accepted.json` were never noticed | **(fixed)** stale entries are reported; `"fail_on_stale": true` makes them fail the check |
+| 4 | Python and JS/TS only | **(fixed)** Java, Kotlin and Go imports are parsed and resolved. C#, Ruby, PHP remain |
+| 5 | Positioning against SonarQube, import-linter, Tach, dependency-cruiser, ArchUnit was unclear | **(fixed)** README leads with the zero-config pitch and a comparison |
+
+## Known problems
+
+### Correctness and trust
+- **Silent truncation.** Repositories over 5,000 source files are cut off (`MAX_ANALYZED_FILES`) and `pr-review` does not say so in the check output. A PR that touches a file past the cut-off is never reviewed.
+- **Scoped baselines.** A baseline saved with `--select` is compared against a full-repository analysis, so every out-of-scope edge looks new.
+- **Hard-coded exclusions.** `tests/`, `scripts/`-like folders, `examples/`, `docs/`, `migrations/` and others are skipped with no way to include or exclude paths per repository.
+- **Every finding blocks.** `unexpected_dependency` (medium, inferred) fails the check exactly like a `cycle` (critical). There is no severity threshold.
+- **English-name heuristics.** Layer roles come from folder and file names (`controllers`, `services`, …). Feature-sliced, hexagonal (`ports`/`adapters`) and non-English codebases are classified poorly or not at all.
+- **Resolution blind spots.** JS workspace packages (`@org/pkg` via `node_modules` symlinks), tsconfig aliases defined in npm-package base configs, Python `importlib`/plugin loading, Java same-package references (no import needed), Go `replace` directives in `go.mod`.
+- **Baseline file churn.** `baseline.json` stores timestamps, per-file hashes and the full edge list (56 KB for ADRE itself), so it changes on every save and conflicts easily.
+
+### Product surface
+- **(fixed) No license file.** Now Apache-2.0.
+- **Naming.** "ADRE", "Architect Drift Reviewer" and the `architect` command are three names for one product; `architect` is also a generic command name likely to collide.
+- **Scope sprawl.** `evolution`, `stability`, `decisions`, `explain`, `history`, `git-drift`, `blame-architecture`, `report` and a 0–100 "architecture score" (70/100 for an empty project) are not part of the drift workflow and dilute it.
+- **Web UI.** `adre/web.py` is 3,400 lines of inline HTML/CSS. Its GET endpoints change state (clone a repository, open an editor), so any web page can trigger them while the UI runs on localhost.
+- **No releases.** No tags, changelog or PyPI release, so `uses: <owner>/ADRE@<tag>` has nothing to point at yet.
+- **CI feedback is check-only.** No sticky PR comment; findings live in the job summary, annotations and SARIF.
+- **CI cost.** The parse cache is local only, so every CI run parses the head tree and the base tree from scratch.
+
+## Toward a YC-ready product
+
+### 1. Make adoption a two-minute job
+- **GitHub App** that installs in one click, opens a "Save architecture baseline" PR automatically, and posts a single sticky PR comment (with a diagram of the violated path) instead of a failing check on day one.
+- **Advisory mode first:** comment without blocking for the first N PRs, then let the team turn on blocking.
+- **Release engineering:** license (Apache-2.0 or MIT), semver tags, changelog, PyPI release, marketplace listing, pinned action versions.
+
+### 2. Own the "guardrails for AI-written code" story
+- **Agent integration:** an MCP server and Claude Code / Cursor hooks so coding agents query the learned architecture *before* writing code ("may `controllers/x` import `repositories/y`?") and get the same verdict CI will give.
+- **Export the learned architecture** as agent rules (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`) so agents follow it without running ADRE.
+- **LLM layer on top of deterministic findings:** plain-language explanation of why a finding matters and a suggested patch (route the call through the service). Findings stay deterministic; the LLM only explains and fixes.
+
+### 3. Team and organization value (the paid tier)
+- **Hosted dashboard:** drift over time per repository, accepted exceptions and their age, hotspots, owners (CODEOWNERS), trend alerts to Slack.
+- **Org-wide policy:** shared declared rules across repositories, exception approval workflow, audit log of accepted crossings.
+- **Monorepos:** several projects per repository, cross-package boundaries, `nx`/`turbo`/workspace awareness.
+
+### 4. Breadth and accuracy
+- **Languages:** C#, Ruby, PHP, Rust, Swift; tree-sitter instead of regex for JS/TS/Java/Kotlin/Go.
+- **Architecture styles:** hexagonal (ports/adapters), feature slices, modular monolith "module may only use another module's public API", service boundaries in microservice monorepos.
+- **Benchmark:** precision/recall on a public corpus of 100+ repositories with labelled PRs, published and tracked in CI. This is the core trust metric and the strongest sales asset.
+
+### 5. Business
+- **Wedge:** free open-source action for public repos; paid app for private repos and teams (per active contributor), enterprise self-hosted.
+- **Design partners:** 5–10 teams with layered backends that merge many AI-assisted PRs; measure blocked-drift rate and false-positive rate.
+- **Positioning:** SonarQube (since late 2025) and vFunction validate the category but require declared rules or runtime agents. ADRE's angle is zero-config, PR-time, deterministic, and agent-aware.

@@ -12,6 +12,7 @@ from adre.core.config import (
 )
 from adre.core.layers import get_layer, label_file
 from adre.parsers import collect_source_files, parse_source_file
+from adre.parsers.go import GO_EXTENSIONS, nearest_go_module
 from adre.parsers.javascript import JS_EXTENSIONS, nearest_config
 
 
@@ -131,6 +132,7 @@ def _index_record(rel_path, parsed, digest):
         "import_details": list(parsed.get("import_details") or []),
         "symbols": list(parsed.get("symbols") or []),
         "parse_error": parsed.get("parse_error"),
+        "package": parsed.get("package") or "",
         "hash": digest,
     }
 
@@ -147,6 +149,7 @@ def _cache_payload(record, depends_on=None):
             "import_details": list(record.get("import_details") or []),
             "symbols": list(record.get("symbols") or []),
             "parse_error": record.get("parse_error"),
+            "package": record.get("package") or "",
         },
         "depends_on": list(depends_on or []),
     }
@@ -199,11 +202,17 @@ def build_incremental_index(project_root, rules=None, persist_cache=True, reuse_
             added_files.append(rel_path)
 
     config_cache = {}
+    go_cache = {}
     for rel_path, record in dependency_graph.items():
-        if os.path.splitext(rel_path)[1].lower() in JS_EXTENSIONS:
+        extension = os.path.splitext(rel_path)[1].lower()
+        if extension in JS_EXTENSIONS:
             resolution = nearest_config(rel_path, project_root, config_cache)
             if resolution:
                 record["module_resolution"] = resolution
+        elif extension in GO_EXTENSIONS:
+            module_info = nearest_go_module(rel_path, project_root, go_cache)
+            if module_info:
+                record["go_module"] = module_info
 
     deleted_files = sorted(set(cached_files) - set(current_paths))
     incremental = empty_incremental_stats()

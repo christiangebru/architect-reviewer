@@ -1,12 +1,14 @@
 import os
 
 from adre.core.config import MAX_ANALYZED_FILES, MAX_FILE_BYTES, SKIP_DIRS
+from adre.parsers.go import GO_EXTENSIONS, parse_go_file
 from adre.parsers.javascript import JS_EXTENSIONS, parse_javascript_file
+from adre.parsers.jvm import JVM_EXTENSIONS, language_for_jvm, parse_jvm_file
 from adre.parsers.python import parse_python_file
 
 
 PYTHON_EXTENSIONS = {".py"}
-SUPPORTED_EXTENSIONS = PYTHON_EXTENSIONS | JS_EXTENSIONS
+SUPPORTED_EXTENSIONS = PYTHON_EXTENSIONS | JS_EXTENSIONS | JVM_EXTENSIONS | GO_EXTENSIONS
 
 
 def language_for_path(rel_path):
@@ -17,6 +19,10 @@ def language_for_path(rel_path):
         return "typescript"
     if ext in JS_EXTENSIONS:
         return "javascript"
+    if ext in JVM_EXTENSIONS:
+        return language_for_jvm(rel_path)
+    if ext in GO_EXTENSIONS:
+        return "go"
     return None
 
 
@@ -26,6 +32,10 @@ def parse_source_file(file_path, rel_path, max_bytes=MAX_FILE_BYTES):
         return parse_python_file(file_path, rel_path, max_bytes=max_bytes)
     if language in {"javascript", "typescript"}:
         return parse_javascript_file(file_path, rel_path, max_bytes=max_bytes)
+    if language in {"java", "kotlin"}:
+        return parse_jvm_file(file_path, rel_path, max_bytes=max_bytes)
+    if language == "go":
+        return parse_go_file(file_path, rel_path, max_bytes=max_bytes)
     return None
 
 
@@ -60,7 +70,7 @@ def collect_source_files(project_root, max_files=MAX_ANALYZED_FILES):
             ext = os.path.splitext(filename)[1].lower()
             if ext not in SUPPORTED_EXTENSIONS:
                 if ext in {
-                    ".java", ".go", ".rs", ".rb", ".php", ".cs", ".kt", ".swift", ".scala",
+                    ".rs", ".rb", ".php", ".cs", ".swift", ".scala",
                     ".c", ".h", ".cpp", ".hpp",
                 }:
                     unsupported += 1

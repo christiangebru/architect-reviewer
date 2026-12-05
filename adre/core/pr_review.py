@@ -5,13 +5,20 @@ import subprocess
 import tempfile
 
 from adre.analyzers.architecture import analyze_project_architecture
-from adre.core.accepted import accepted_rel_path, apply_accepted, load_accepted
+from adre.core.accepted import (
+    accepted_fail_on_stale,
+    accepted_rel_path,
+    apply_accepted,
+    load_accepted,
+    stale_accepted_rules,
+)
 from adre.core.baseline import (
     compare_to_baseline,
     default_baseline_path,
     load_architecture_baseline,
     validate_architecture_baseline,
 )
+from adre.core.declared import declared_rel_path, load_declared_text
 from adre.core.config import BASELINE_DIRNAME, BASELINE_FILENAME
 from adre.core.git_intelligence import get_repo_root, run_git, run_git_command
 from adre.parsers import SUPPORTED_EXTENSIONS
@@ -129,6 +136,18 @@ def analyze_tree_at_ref(repo_root, ref, project_prefix=""):
         )
     finally:
         shutil.rmtree(temp_root, ignore_errors=True)
+
+
+def load_declared_from_git(repo_root, ref, rel_path):
+    git_path = _safe_git_path(rel_path)
+    result = run_git_command(
+        repo_root,
+        ["show", "{0}:{1}".format(_safe_ref(ref), git_path)],
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return load_declared_text(result.stdout, "{0}:{1}".format(ref, git_path))
 
 
 def load_baseline_from_git(repo_root, ref, rel_path=None):
@@ -273,6 +292,34 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
             "working_tree_dirty": dirty,
         }
 
+    project_prefix = _project_prefix(repo_root, project_path)
+    declared_file = project_prefix + declared_rel_path()
+    try:
+        # Declared rules are policy: they take effect from the base commit, so
+        # a pull request cannot loosen the rules it is checked against.
+        declared = load_declared_from_git(repo_root, base_sha, declared_file)
+    except ValueError as exc:
+        return {
+            "status": ERROR,
+            "title": "Architect Drift Review",
+            "summary": "Declared architecture is invalid at the base commit: {0}".format(exc),
+            "drift": [],
+            "changed_files": changed,
+            "error": "declared_invalid",
+            "base_ref": base_ref,
+            "head_ref": head_ref,
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+            "working_tree_dirty": dirty,
+        }
+    declared_file_changed = declared_file in changed
+
+    if baseline is None and declared is not None:
+        # Rules-only mode: no learned baseline yet, check the declared rules.
+        baseline = {"enough_structure": False, "layers": [], "scope": {}, "dependencies": [], "cycles": []}
+        baseline_source = "declared_only"
+        baseline_location = "{0}:{1}".format(base_ref, declared_file)
+
     if baseline is None:
         return {
             "status": BASELINE_REQUIRED,
@@ -293,7 +340,6 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
             "working_tree_dirty": dirty,
         }
 
-    project_prefix = _project_prefix(repo_root, project_path)
     reference = None
     renames = {}
     base_analysis_error = None
@@ -309,7 +355,9 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
 
     try:
         analysis = analyze_project_architecture(project_path)
-        comparison = compare_to_baseline(baseline, analysis, reference=reference, renames=renames)
+        comparison = compare_to_baseline(
+            baseline, analysis, reference=reference, renames=renames, declared=declared,
+        )
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
         return {
             "status": ERROR,
@@ -348,9 +396,16 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
             "working_tree_dirty": dirty,
         }
     drift, accepted_drift = apply_accepted(drift, accepted_rules)
+    stale_accepted = stale_accepted_rules(accepted_rules, analysis)
+    fail_on_stale = accepted_fail_on_stale(project_path)
     if drift:
         status = DRIFT
         summary = "{0} new architectural drift finding(s) versus the accepted baseline.".format(len(drift))
+    elif stale_accepted and fail_on_stale:
+        status = DRIFT
+        summary = "{0} stale entr(y/ies) in {1} no longer match any dependency; remove them.".format(
+            len(stale_accepted), accepted_rel_path()
+        )
     else:
         status = PASS
         summary = "No new architectural drift detected."
@@ -368,6 +423,9 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         "accepted_drift": accepted_drift,
         "accepted_rules": len(accepted_rules),
         "accepted_file_changed": accepted_file_changed,
+        "stale_accepted": stale_accepted,
+        "declared_rules": declared is not None,
+        "declared_file_changed": declared_file_changed,
         "changed_files": changed,
         "baseline_source": baseline_source,
         "baseline_location": baseline_location,

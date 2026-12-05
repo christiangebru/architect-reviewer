@@ -8,6 +8,12 @@ layered_python:
 - Direct database access from a controller
 - Controller skipping the service layer
 
+layered_java:
+- Spring-style controller/service/repository/model layout with JPA in repositories
+
+layered_go:
+- Go module with internal/handler, internal/service and internal/repository packages
+
 layered_ts:
 - TypeScript controller/service/repository example with a layer skip
 
@@ -29,7 +35,7 @@ generic_python:
 - Two files with no layer folders; should not invent violations
 
 unsupported_mix:
-- One Python file and one unsupported Go file
+- One Python file and one unsupported Rust file
 
 malformed_python:
 - One valid file and one syntax error

@@ -6,7 +6,8 @@ from contextlib import redirect_stdout
 
 from adre.analyzers.architecture import analyze_project_architecture
 from adre.core.config import ANALYZER_VERSION
-from adre.core.accepted import apply_accepted, load_accepted
+from adre.core.declared import load_declared
+from adre.core.accepted import accepted_fail_on_stale, apply_accepted, load_accepted, stale_accepted_rules
 from adre.core.baseline import (
     compare_to_baseline,
     load_architecture_baseline,
@@ -162,6 +163,11 @@ def print_review(comparison):
                 item.get("issue_type"),
                 (item.get("accepted_by") or {}).get("reason") or "",
             ))
+    stale = comparison.get("stale_accepted") or []
+    if stale:
+        print("\nStale accepted exceptions ({0}) no longer match any dependency; remove them:".format(len(stale)))
+        for rule in stale:
+            print("- entry {0}: {1} -> {2} ({3})".format(rule["index"], rule["from"], rule["to"], rule["reason"]))
     drift = comparison.get("drift") or []
     if not drift:
         print("\nNo architectural drift findings.")
@@ -665,21 +671,36 @@ def command_review(args):
     )
     baseline_path = resolve_baseline_path(args.path, args.against)
     try:
-        baseline = load_architecture_baseline(baseline_path)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        print("Error: could not load baseline {0}: {1}".format(baseline_path, exc), file=sys.stderr)
+        declared = load_declared(args.path)
+    except ValueError as exc:
+        print("Error: {0}".format(exc), file=sys.stderr)
         return 1
-    comparison = compare_to_baseline(baseline, analysis)
+    if declared is not None and not args.against and not os.path.isfile(baseline_path):
+        # Rules-only mode: every current dependency is checked against the
+        # declared architecture.
+        baseline = {"enough_structure": False, "layers": [], "scope": {}, "dependencies": [], "cycles": []}
+    else:
+        try:
+            baseline = load_architecture_baseline(baseline_path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print("Error: could not load baseline {0}: {1}".format(baseline_path, exc), file=sys.stderr)
+            return 1
+    comparison = compare_to_baseline(baseline, analysis, declared=declared)
     try:
         accepted_rules = load_accepted(args.path)
     except ValueError as exc:
         print("Error: {0}".format(exc), file=sys.stderr)
         return 1
     comparison["drift"], comparison["accepted_drift"] = apply_accepted(comparison.get("drift"), accepted_rules)
+    comparison["stale_accepted"] = stale_accepted_rules(accepted_rules, analysis)
     comparison["baseline_path"] = baseline_path
     comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
     print_review(comparison)
-    return 2 if comparison.get("drift") else 0
+    if comparison.get("drift"):
+        return 2
+    if comparison["stale_accepted"] and accepted_fail_on_stale(args.path):
+        return 2
+    return 0
 
 
 def command_report(args):

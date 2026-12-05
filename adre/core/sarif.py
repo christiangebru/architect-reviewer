@@ -10,6 +10,14 @@ SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 TOOL_NAME = "ADRE"
 
 RULES = {
+    "declared_violation": (
+        "Declared architecture violation",
+        "A new dependency breaks the layers or forbidden rules declared in .architect/architecture.json.",
+    ),
+    "indirect_violation": (
+        "Indirect layer violation",
+        "A new import connects a lower declared layer to a higher one through a chain of other modules.",
+    ),
     "layer_skip": (
         "Layer skip",
         "A module bypasses an established intermediate layer, e.g. controller -> repository instead of controller -> service -> repository.",

@@ -5,6 +5,8 @@ from adre.core.config import MAX_INDIRECT_CHAINS, MAX_INDIRECT_GRAPH_SIZE
 from adre.core.incremental import build_incremental_index
 from adre.core.layers import get_layer
 from adre.parsers import collect_source_files, parse_source_file
+from adre.parsers.go import build_go_index, is_go_file, resolve_go_import
+from adre.parsers.jvm import build_jvm_index, is_jvm_file, resolve_jvm_import
 from adre.parsers.javascript import JS_EXTENSIONS, resolve_javascript_specifier
 from adre.parsers.python import absolute_python_module, python_module_from_path
 
@@ -175,6 +177,8 @@ def build_graph(dependency_graph, runtime_only=False):
     records = graph_records(dependency_graph)
     module_index = build_module_index(dependency_graph)
     file_index = set(records.keys())
+    jvm_by_name, jvm_by_package = build_jvm_index(records)
+    go_by_dir = build_go_index(records)
 
     for file_path, data in records.items():
         graph[file_path] = set()
@@ -195,6 +199,10 @@ def build_graph(dependency_graph, runtime_only=False):
                 resolved_files = [hit] if hit else []
             elif file_path.endswith(".py"):
                 resolved_files = resolve_python_import(detail, file_path, module_index)
+            elif is_jvm_file(file_path):
+                resolved_files = resolve_jvm_import(detail, jvm_by_name, jvm_by_package)
+            elif is_go_file(file_path):
+                resolved_files = resolve_go_import(detail, file_path, data, go_by_dir)
             else:
                 resolved_files = []
             if not runtime_only and isinstance(detail, dict) and data.get("import_details"):

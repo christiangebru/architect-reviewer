@@ -11,6 +11,7 @@ from adre.core.config import (
     BASELINE_SCHEMA_VERSION,
     SKIP_DIRS,
 )
+from adre.core.declared import check_declared
 from adre.core.incremental import hash_source_file
 from adre.graph.dependencies import shortest_cycle_through
 from adre.core.layers import GENERIC_CLUSTER_NAMES, persistence_import_hits, role_from_filename, role_for_token
@@ -820,7 +821,7 @@ def _persistence_set(items, renames=None):
     }
 
 
-def compare_to_baseline(baseline, analysis, reference=None, renames=None):
+def _compare_inferred(baseline, analysis, reference=None, renames=None):
     """Compare the current analysis against the accepted baseline.
 
     `baseline` supplies the accepted architecture model (layers, directions,
@@ -1116,3 +1117,49 @@ def compare_to_baseline(baseline, analysis, reference=None, renames=None):
             baseline.get("analyzer_version") and baseline.get("analyzer_version") != ANALYZER_VERSION
         ),
     }
+
+
+def compare_to_baseline(baseline, analysis, reference=None, renames=None, declared=None):
+    """Compare against the inferred baseline and, if given, declared rules.
+
+    `declared` is a parsed `.architect/architecture.json` (see
+    adre.core.declared). Its findings are added whether or not inference
+    found enough structure, and replace inferred findings for the same edge.
+    """
+    comparison = _compare_inferred(baseline, analysis, reference=reference, renames=renames)
+    comparison["declared_rules"] = bool(declared)
+    if not declared:
+        return comparison
+
+    renames = dict(renames or {})
+    if reference is not None:
+        prior_raw = _analysis_edge_set(reference)
+    else:
+        prior_raw = _edge_set(baseline)
+    prior_edges = {
+        (renames.get(source, source), renames.get(target, target))
+        for source, target in prior_raw
+    }
+    dependency_graph = analysis.get("dependency_graph") or {}
+
+    def line_for(source, target):
+        return import_line_for_file(dependency_graph.get(source), target)
+
+    declared_findings = check_declared(
+        declared,
+        analysis.get("resolved_graph") or {},
+        prior_edges,
+        line_for=line_for,
+    )
+    if not declared_findings:
+        return comparison
+    declared_edges = {(item["file"], item["imported"]) for item in declared_findings}
+    inferred = [
+        item for item in comparison.get("drift") or []
+        if (item.get("file"), item.get("imported")) not in declared_edges
+    ]
+    comparison["drift"] = declared_findings + inferred
+    comparison["summary"] = "{0} architectural drift finding(s) ({1} against the declared architecture).".format(
+        len(comparison["drift"]), len(declared_findings)
+    )
+    return comparison

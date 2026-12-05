@@ -12,6 +12,18 @@ def _accepted_lines(result):
             "> **Note:** this pull request changes `.architect/accepted.json`. "
             "Review the accepted exceptions below.",
         ])
+    if result.get("declared_file_changed"):
+        lines.extend([
+            "",
+            "> **Note:** this pull request changes `.architect/architecture.json`. "
+            "Declared rules are read from the base branch, so the change takes effect after merge.",
+        ])
+    stale = result.get("stale_accepted") or []
+    if stale:
+        lines.extend(["", "## Stale accepted exceptions ({0})".format(len(stale)), ""])
+        lines.append("These entries in `.architect/accepted.json` no longer match any dependency. Remove them so they cannot hide a future regression:")
+        for rule in stale:
+            lines.append("- entry {0}: `{1}` -> `{2}` ({3})".format(rule["index"], rule["from"], rule["to"], rule["reason"]))
     if not accepted:
         return lines
     lines.extend(["", "## Accepted exceptions ({0})".format(len(accepted)), ""])
@@ -69,7 +81,7 @@ def format_github_check(result):
     lines.extend([
         "**FAILED**",
         "",
-        "{0} new architectural drift".format(len(drift)),
+        "{0} new architectural drift".format(len(drift)) if drift else (result.get("summary") or ""),
         "",
         "Established architecture: `{0}`".format(established),
         "",
