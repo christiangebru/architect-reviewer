@@ -12,16 +12,28 @@ jobs:
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    # setup-python has no 3.9 builds for current Ubuntu runner images, so the
+    # 3.9 leg runs in the official python:3.9 image. 3.9 stays supported
+    # because it is the default python3 on macOS and RHEL 9.
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
+        include:
+          - python-version: "3.9"
+            container: python:3.9
+          - python-version: "3.12"
+            container: ""
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
+        if: matrix.container == ''
         with:
           python-version: ${{ matrix.python-version }}
+
+      - name: Show Python version
+        run: python --version
 
       # The CLI and engine use only the standard library. The web extra adds
       # FastAPI for the optional web UI tests.
