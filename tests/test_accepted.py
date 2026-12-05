@@ -15,8 +15,8 @@ from core.baseline import save_architecture_baseline
 from core.github_check import format_github_check
 from core.layers import label_file, persistence_import_hits
 from core.pr_review import DRIFT, ERROR, PASS, review_pull_request
-from test_baseline import CLEAN_LAYERED, write_tree
-from test_pr_review import commit_all, git, init_repo
+from tests.test_baseline import CLEAN_LAYERED, write_tree
+from tests.test_pr_review import commit_all, git, init_repo
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

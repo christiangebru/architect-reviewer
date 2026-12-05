@@ -1,4 +1,5 @@
 import os
+import sys
 import shutil
 import tempfile
 import unittest
@@ -256,6 +257,14 @@ class BaselinePersistenceTests(unittest.TestCase):
         self.assertFalse(comparison["drift"])
 
 
+try:
+    import fastapi  # noqa: F401
+    HAS_FASTAPI = True
+except ImportError:
+    HAS_FASTAPI = False
+
+
+@unittest.skipUnless(HAS_FASTAPI, "web UI tests need the optional fastapi dependency")
 class FastAPIBaselineTests(unittest.TestCase):
     def test_dashboard_renders_architecture_panel(self):
         from main import dashboard
@@ -292,7 +301,7 @@ class CLIBaselineTests(unittest.TestCase):
     def test_analyze_prints_architecture_and_scope(self):
         import subprocess
 
-        python = os.path.join(ROOT, "venv", "bin", "python")
+        python = sys.executable
         architect = os.path.join(ROOT, "architect")
         env = dict(os.environ)
         env["PYTHONPATH"] = ROOT
@@ -313,7 +322,7 @@ class CLIBaselineTests(unittest.TestCase):
     def test_baseline_and_review_commands(self):
         import subprocess
 
-        python = os.path.join(ROOT, "venv", "bin", "python")
+        python = sys.executable
         architect = os.path.join(ROOT, "architect")
         env = dict(os.environ)
         env["PYTHONPATH"] = ROOT

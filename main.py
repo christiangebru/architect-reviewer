@@ -1946,7 +1946,7 @@ def root():
                     <div class="mt-4 grid gap-3 md:grid-cols-[1fr_auto]">
                         <input
                             id="manual-local-path"
-                            placeholder="/Users/MAC/projects/my-app"
+                            placeholder="~/projects/my-app"
                             class="rounded-xl border border-white/10 bg-black/25 px-4 py-3 font-mono text-sm text-slate-100 outline-none transition focus:border-white/20"
                         >
                         <button type="button" id="use-manual-local-path" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">

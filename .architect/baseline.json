@@ -1,0 +1,2128 @@
+{
+  "analyzer_version": "0.8.0",
+  "architecture_type": "insufficient",
+  "boundaries": [
+    {
+      "established": true,
+      "from": "root",
+      "to": "core"
+    },
+    {
+      "established": true,
+      "from": "analyzers",
+      "to": "core"
+    },
+    {
+      "established": true,
+      "from": "graph",
+      "to": "core"
+    },
+    {
+      "established": true,
+      "from": "graph",
+      "to": "parsers"
+    },
+    {
+      "established": true,
+      "from": "parsers",
+      "to": "core"
+    }
+  ],
+  "classification": "insufficient",
+  "confidence": 0.2,
+  "created_at": "2026-12-03T18:43:33+00:00",
+  "cycle_groups": [],
+  "cycles": [],
+  "dependencies": [
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "analyzers/findings.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "analyzers/inference.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/baseline.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/incremental.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/prioritization.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/refactor_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "core/scope.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/architecture.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/findings.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "analyzers/inference.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/accepted.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/baseline.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/decision_engine.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/evolution_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/explainer.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/github_check.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/pr_review.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/sarif.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "core/stability_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "cli.py",
+      "target": "reports/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/accepted.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/adaptive.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/baseline.py",
+      "target": "analyzers/findings.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/baseline.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/baseline.py",
+      "target": "core/incremental.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/baseline.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/baseline.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/decision_engine.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/decision_engine.py",
+      "target": "core/evolution_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/decision_engine.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/decision_engine.py",
+      "target": "core/stability_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/evolution_intelligence.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/evolution_intelligence.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/explainer.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/git_intelligence.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/git_intelligence.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/git_intelligence.py",
+      "target": "core/rules_shared.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/git_intelligence.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/github_check.py",
+      "target": "core/pr_review.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/incremental.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/incremental.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/incremental.py",
+      "target": "parsers/__init__.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/incremental.py",
+      "target": "parsers/javascript.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_intelligence.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_intelligence.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_intelligence.py",
+      "target": "core/rules_shared.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_intelligence.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "core/accepted.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "core/baseline.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/pr_review.py",
+      "target": "parsers/__init__.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/project.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/refactor_intelligence.py",
+      "target": "core/prioritization.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/repositories.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/repositories.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/sarif.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/scope.py",
+      "target": "parsers/__init__.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/snapshots.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/snapshots.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/snapshots.py",
+      "target": "core/rules_shared.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/snapshots.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/snapshots.py",
+      "target": "reports/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/stability_intelligence.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/stability_intelligence.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "core/stability_intelligence.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "core/incremental.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "core/layers.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "parsers/__init__.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "parsers/javascript.py"
+    },
+    {
+      "classification": "proven",
+      "source": "graph/dependencies.py",
+      "target": "parsers/python.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/baseline.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/decision_engine.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/evolution_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/explainer.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/git_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/project.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/repositories.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/snapshots.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "core/stability_intelligence.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "main.py",
+      "target": "reports/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "parsers/__init__.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "parsers/__init__.py",
+      "target": "parsers/javascript.py"
+    },
+    {
+      "classification": "proven",
+      "source": "parsers/__init__.py",
+      "target": "parsers/python.py"
+    },
+    {
+      "classification": "proven",
+      "source": "reports/architecture.py",
+      "target": "analyzers/architecture.py"
+    },
+    {
+      "classification": "proven",
+      "source": "reports/architecture.py",
+      "target": "core/config.py"
+    },
+    {
+      "classification": "proven",
+      "source": "reports/architecture.py",
+      "target": "core/rules_shared.py"
+    },
+    {
+      "classification": "proven",
+      "source": "reports/architecture.py",
+      "target": "graph/dependencies.py"
+    },
+    {
+      "classification": "proven",
+      "source": "reports/architecture.py",
+      "target": "rules.py"
+    }
+  ],
+  "directions": [
+    {
+      "architectural_share": 0.8,
+      "classification": "proven",
+      "confidence": 0.99,
+      "count": 20,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "cli.py -> core/git_intelligence.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "cli.py -> core/evolution_intelligence.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "cli.py -> core/github_check.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "cli.py -> core/pr_review.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "cli.py -> core/decision_engine.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.8,
+      "source": "root",
+      "source_role": "unknown",
+      "target": "core",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.9,
+      "classification": "proven",
+      "confidence": 0.99,
+      "count": 9,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> core/refactor_intelligence.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> core/incremental.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> core/config.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> core/layers.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> core/prioritization.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.9,
+      "source": "analyzers",
+      "source_role": "unknown",
+      "target": "core",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.44,
+      "classification": "proven",
+      "confidence": 0.93,
+      "count": 7,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "core/baseline.py -> analyzers/findings.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/decision_engine.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/explainer.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/git_intelligence.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/pr_intelligence.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.44,
+      "source": "core",
+      "source_role": "unknown",
+      "target": "analyzers",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.25,
+      "classification": "proven",
+      "confidence": 0.85,
+      "count": 4,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "core/baseline.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/evolution_intelligence.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/snapshots.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/stability_intelligence.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.25,
+      "source": "core",
+      "source_role": "unknown",
+      "target": "graph",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.25,
+      "classification": "proven",
+      "confidence": 0.85,
+      "count": 4,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "core/incremental.py -> parsers/javascript.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/incremental.py -> parsers/__init__.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/pr_review.py -> parsers/__init__.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "core/scope.py -> parsers/__init__.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.25,
+      "source": "core",
+      "source_role": "unknown",
+      "target": "parsers",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.5,
+      "classification": "proven",
+      "confidence": 0.9,
+      "count": 3,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> core/incremental.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> core/config.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> core/layers.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.5,
+      "source": "graph",
+      "source_role": "unknown",
+      "target": "core",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.5,
+      "classification": "proven",
+      "confidence": 0.9,
+      "count": 3,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> parsers/__init__.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> parsers/javascript.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "graph/dependencies.py -> parsers/python.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.5,
+      "source": "graph",
+      "source_role": "unknown",
+      "target": "parsers",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.4,
+      "classification": "proven",
+      "confidence": 0.81,
+      "count": 2,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "reports/architecture.py -> core/rules_shared.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "reports/architecture.py -> core/config.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.4,
+      "source": "reports",
+      "source_role": "unknown",
+      "target": "core",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.08,
+      "classification": "proven",
+      "confidence": 0.68,
+      "count": 2,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "cli.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "main.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.08,
+      "source": "root",
+      "source_role": "unknown",
+      "target": "analyzers",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.08,
+      "classification": "proven",
+      "confidence": 0.68,
+      "count": 2,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "cli.py -> reports/architecture.py",
+          "signal": "resolved_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "main.py -> reports/architecture.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.08,
+      "source": "root",
+      "source_role": "unknown",
+      "target": "reports",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.1,
+      "classification": "proven",
+      "confidence": 0.64,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "analyzers/architecture.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.1,
+      "source": "analyzers",
+      "source_role": "unknown",
+      "target": "graph",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.06,
+      "classification": "proven",
+      "confidence": 0.63,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "core/snapshots.py -> reports/architecture.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.06,
+      "source": "core",
+      "source_role": "unknown",
+      "target": "reports",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 1.0,
+      "classification": "proven",
+      "confidence": 0.99,
+      "count": 1,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "parsers/__init__.py -> core/config.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 1.0,
+      "source": "parsers",
+      "source_role": "unknown",
+      "target": "core",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.2,
+      "classification": "proven",
+      "confidence": 0.68,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "reports/architecture.py -> analyzers/architecture.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.2,
+      "source": "reports",
+      "source_role": "unknown",
+      "target": "analyzers",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.2,
+      "classification": "proven",
+      "confidence": 0.68,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "reports/architecture.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.2,
+      "source": "reports",
+      "source_role": "unknown",
+      "target": "graph",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.2,
+      "classification": "proven",
+      "confidence": 0.68,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "reports/architecture.py -> rules.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.2,
+      "source": "reports",
+      "source_role": "unknown",
+      "target": "root",
+      "target_role": "unknown"
+    },
+    {
+      "architectural_share": 0.04,
+      "classification": "proven",
+      "confidence": 0.62,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "main.py -> graph/dependencies.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.04,
+      "source": "root",
+      "source_role": "unknown",
+      "target": "graph",
+      "target_role": "unknown"
+    }
+  ],
+  "enough_structure": false,
+  "files": [
+    {
+      "cluster": "analyzers",
+      "depended_on_by_count": 0,
+      "depends_on": [],
+      "hash": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "language": "python",
+      "path": "analyzers/__init__.py",
+      "role": "unknown",
+      "symbols": []
+    },
+    {
+      "cluster": "analyzers",
+      "depended_on_by_count": 9,
+      "depends_on": [
+        "analyzers/findings.py",
+        "analyzers/inference.py",
+        "core/baseline.py",
+        "core/config.py",
+        "core/incremental.py",
+        "core/layers.py",
+        "core/prioritization.py",
+        "core/refactor_intelligence.py",
+        "core/scope.py",
+        "graph/dependencies.py"
+      ],
+      "hash": "6b9686c05317e388448733e8346e4c534dd40017cdbfb38d17116ec35f69f0d5",
+      "language": "python",
+      "path": "analyzers/architecture.py",
+      "role": "unknown",
+      "symbols": [
+        "count_severities",
+        "calculate_risk_scores",
+        "calculate_architecture_score",
+        "calculate_weighted_architecture_score",
+        "confidence_penalty",
+        "_subgraph",
+        "analyze_project_architecture",
+        "format_dependency_edges",
+        "count_inbound_dependencies",
+        "count_outbound_dependencies",
+        "calculate_dependency_growth_per_file"
+      ]
+    },
+    {
+      "cluster": "analyzers",
+      "depended_on_by_count": 2,
+      "depends_on": [
+        "core/layers.py"
+      ],
+      "hash": "f9b7f6bdea6d11932e926b69bffee0b8c0cccbccc99fb9239b3097938a8be154",
+      "language": "python",
+      "path": "analyzers/findings.py",
+      "role": "unknown",
+      "symbols": [
+        "generate_findings",
+        "findings_to_issues",
+        "relationship_confidence",
+        "peer_follow_counts",
+        "_cycle_components",
+        "_cycle_findings",
+        "_skip_findings",
+        "_direction_findings",
+        "_repository_bypass_findings",
+        "_business_logic_findings",
+        "_db_imports",
+        "_fix_for"
+      ]
+    },
+    {
+      "cluster": "analyzers",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/layers.py"
+      ],
+      "hash": "c6089393fc79f3b8106ce01e5d1bced40c80cc2d1a8d58b7cdee18a23d73829c",
+      "language": "python",
+      "path": "analyzers/inference.py",
+      "role": "unknown",
+      "symbols": [
+        "infer_architecture_model",
+        "peer_destination_roles",
+        "_pattern_from_roles",
+        "_pattern_from_majority",
+        "_counter_to_pairs"
+      ]
+    },
+    {
+      "cluster": "root",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/accepted.py",
+        "core/baseline.py",
+        "core/decision_engine.py",
+        "core/evolution_intelligence.py",
+        "core/explainer.py",
+        "core/git_intelligence.py",
+        "core/github_check.py",
+        "core/pr_review.py",
+        "core/sarif.py",
+        "core/snapshots.py",
+        "core/stability_intelligence.py",
+        "reports/architecture.py"
+      ],
+      "hash": "d913f32035e12c51a408cd9bf32ecc86e6a056aca414ac660b5fa5a7e5eb52b2",
+      "language": "python",
+      "path": "cli.py",
+      "role": "unknown",
+      "symbols": [
+        "print_header",
+        "print_issue",
+        "print_architecture",
+        "print_review",
+        "print_incremental",
+        "print_scope",
+        "print_analysis",
+        "print_report",
+        "is_snapshot_file",
+        "load_comparison_target",
+        "print_comparison",
+        "short_commit"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 0,
+      "depends_on": [],
+      "hash": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "language": "python",
+      "path": "core/__init__.py",
+      "role": "unknown",
+      "symbols": []
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 2,
+      "depends_on": [
+        "core/config.py"
+      ],
+      "hash": "5d99d63d03ed5f524716229cb58a48fa8f059d9a759f55a3c58c7c350f2ad7f3",
+      "language": "python",
+      "path": "core/accepted.py",
+      "role": "unknown",
+      "symbols": [
+        "accepted_path",
+        "accepted_rel_path",
+        "parse_accepted",
+        "load_accepted",
+        "_norm",
+        "_targets_for",
+        "_sources_for",
+        "rule_matches",
+        "apply_accepted"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "core/config.py"
+      ],
+      "hash": "b960c6d988a3f1760457daab8387038b3cd66ef8f2b0024c1717693c57a641a9",
+      "language": "python",
+      "path": "core/adaptive.py",
+      "role": "unknown",
+      "symbols": [
+        "_iter_project_files",
+        "_read_text",
+        "_folder_tokens",
+        "_has_any_folder",
+        "detect_project_architecture_type",
+        "_confidence_for_type",
+        "_expected_layers",
+        "_layers_for_architecture",
+        "generate_rules_from_architecture"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 4,
+      "depends_on": [
+        "analyzers/findings.py",
+        "core/config.py",
+        "core/incremental.py",
+        "core/layers.py",
+        "graph/dependencies.py"
+      ],
+      "hash": "ead57c6dcad21dd4e35ac3934337709cb4d0d204c9b0e5db4adaf0d46a54521f",
+      "language": "python",
+      "path": "core/baseline.py",
+      "role": "unknown",
+      "symbols": [
+        "architecture_type_from_baseline",
+        "_drift_item",
+        "utc_now",
+        "default_baseline_path",
+        "evidence_item",
+        "evidence_lines",
+        "_persistence_imports",
+        "_file_hash",
+        "_cluster_edge_counts",
+        "_build_layers",
+        "_build_directions",
+        "_observed_skip_paths"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 14,
+      "depends_on": [],
+      "hash": "db32e93dc0e800463a909741e0066d65bd86710df9d012b496aa52b75ec4e98e",
+      "language": "python",
+      "path": "core/config.py",
+      "role": "unknown",
+      "symbols": []
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 2,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/evolution_intelligence.py",
+        "core/git_intelligence.py",
+        "core/stability_intelligence.py"
+      ],
+      "hash": "5812df342691d051871c61a0f012525a90d336608a8437d45e2fd9c1a3c96db7",
+      "language": "python",
+      "path": "core/decision_engine.py",
+      "role": "unknown",
+      "symbols": [
+        "clamp_score",
+        "impact_level",
+        "effort_from_signals",
+        "decision_key",
+        "normalize_decision",
+        "merge_decisions",
+        "decisions_from_refactors",
+        "decisions_from_file_risks",
+        "decisions_from_evolution",
+        "decisions_from_stability",
+        "decisions_from_drift",
+        "decisions_from_pr_risk"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 3,
+      "depends_on": [
+        "core/snapshots.py",
+        "graph/dependencies.py"
+      ],
+      "hash": "9d54d159411a734ec0e212c90cd966e8514da6c0649c70d982af8d015b21b6ae",
+      "language": "python",
+      "path": "core/evolution_intelligence.py",
+      "role": "unknown",
+      "symbols": [
+        "short_commit",
+        "snapshot_hotspots",
+        "snapshot_score",
+        "snapshot_confidence",
+        "file_subsystem",
+        "collect_issue_files",
+        "collect_cycle_files",
+        "dependency_edge_count",
+        "build_evolution_timeline",
+        "calculate_trend",
+        "calculate_stability_score",
+        "event_severity"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 2,
+      "depends_on": [
+        "analyzers/architecture.py"
+      ],
+      "hash": "e1d98c28d042e2466b0516271c13663a9c8131de50e59f2bbe68714dffa74355",
+      "language": "python",
+      "path": "core/explainer.py",
+      "role": "unknown",
+      "symbols": [
+        "subsystem_name",
+        "human_architecture_type",
+        "risk_level",
+        "attention_level",
+        "build_inbound_map",
+        "files_in_cycles",
+        "issue_subsystem_counts",
+        "subsystem_role",
+        "describe_subsystem",
+        "summarize_architecture",
+        "detect_core_patterns",
+        "build_subsystem_explanations"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 7,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/config.py",
+        "core/rules_shared.py",
+        "core/snapshots.py"
+      ],
+      "hash": "615c0980c8a8c7a467ef303b2e87ecf40e718ceece0d42a5667e937e5846e7c7",
+      "language": "python",
+      "path": "core/git_intelligence.py",
+      "role": "unknown",
+      "symbols": [
+        "git_argv",
+        "git_env",
+        "run_git_command",
+        "run_git",
+        "get_repo_root",
+        "get_commit_history",
+        "create_git_snapshot",
+        "extract_git_snapshots",
+        "calculate_trend",
+        "calculate_volatility_score",
+        "build_architecture_timeline",
+        "compare_git_snapshots"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/pr_review.py"
+      ],
+      "hash": "b6d33e9022ac67cd823e19c94d2487685fc22f8e2f930c8eccff8750261698e8",
+      "language": "python",
+      "path": "core/github_check.py",
+      "role": "unknown",
+      "symbols": [
+        "_accepted_lines",
+        "format_github_check",
+        "_escape_data",
+        "_escape_property",
+        "_safe_workflow_value",
+        "github_annotations",
+        "workflow_command",
+        "write_step_outputs",
+        "write_github_output"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 3,
+      "depends_on": [
+        "core/config.py",
+        "core/layers.py",
+        "parsers/__init__.py",
+        "parsers/javascript.py"
+      ],
+      "hash": "99a7199e1f6823e4058838beca1b3111f6eacbf6ab91d9af204cf818c350f2a6",
+      "language": "python",
+      "path": "core/incremental.py",
+      "role": "unknown",
+      "symbols": [
+        "default_parse_cache_path",
+        "hash_source_file",
+        "empty_incremental_stats",
+        "_valid_cached_record",
+        "load_parse_cache",
+        "save_parse_cache",
+        "_index_record",
+        "_cache_payload",
+        "build_incremental_index",
+        "_affected_files",
+        "finalize_incremental_index"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 6,
+      "depends_on": [],
+      "hash": "2c5bb42df743584ad21a1a51c87fcc934be940d6499160b07c72649e55ede681",
+      "language": "python",
+      "path": "core/layers.py",
+      "role": "unknown",
+      "symbols": [
+        "persistence_import_hits",
+        "normalize_token",
+        "path_parts",
+        "role_for_token",
+        "role_from_filename",
+        "label_file",
+        "filename_role_token",
+        "refine_relationship_clusters",
+        "get_layer",
+        "established_pattern_from_roles"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/git_intelligence.py",
+        "core/rules_shared.py",
+        "core/snapshots.py"
+      ],
+      "hash": "56d8de89ea80c5690a21a6bf7b2c41f6c8be86a25240bd0f1be0ea602c3b7349",
+      "language": "python",
+      "path": "core/pr_intelligence.py",
+      "role": "unknown",
+      "symbols": [
+        "get_changed_files",
+        "checkout_and_analyze",
+        "normalize_changed_files",
+        "item_touches_changed_file",
+        "cycle_touches_changed_file",
+        "filter_pr_comparison",
+        "risk_level_from_pr",
+        "summarize_responsible_files",
+        "analyze_pr_diff",
+        "detect_pr_architecture_regression",
+        "generate_pr_architecture_summary"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 2,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/accepted.py",
+        "core/baseline.py",
+        "core/config.py",
+        "core/git_intelligence.py",
+        "parsers/__init__.py"
+      ],
+      "hash": "8be178717b68e09d9bc3079873771b1a5615f122837307c6b697657b88a6e0f9",
+      "language": "python",
+      "path": "core/pr_review.py",
+      "role": "unknown",
+      "symbols": [
+        "_safe_ref",
+        "_safe_git_path",
+        "verify_ref",
+        "changed_files_between",
+        "_project_prefix",
+        "renamed_files_between",
+        "analyze_tree_at_ref",
+        "load_baseline_from_git",
+        "resolve_pr_baseline",
+        "_normalize_name",
+        "_path_matches",
+        "finding_touches_changes"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 2,
+      "depends_on": [],
+      "hash": "60843d03f3742e35e3c42c85062dd315f0888008f6cc2ce899f011f39a08cbf8",
+      "language": "python",
+      "path": "core/prioritization.py",
+      "role": "unknown",
+      "symbols": [
+        "clamp_score",
+        "priority_level",
+        "inbound_dependency_counts",
+        "cycle_file_set",
+        "hotspot_file_set",
+        "issue_layers",
+        "layer_violation_impact",
+        "issue_priority_score",
+        "rank_architecture_issues",
+        "add_reason",
+        "build_file_risk_ranking"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/config.py"
+      ],
+      "hash": "9da2f014b921bcd375160a61562f2dfe57106942bc09374452ad1978c648bcf9",
+      "language": "python",
+      "path": "core/project.py",
+      "role": "unknown",
+      "symbols": [
+        "scan_project_structure",
+        "analyze_project_drift"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/prioritization.py"
+      ],
+      "hash": "df385e7c1b6a3dd09ac847b943eeb9d0658b2553b936ac3f9ff455a04e36faa2",
+      "language": "python",
+      "path": "core/refactor_intelligence.py",
+      "role": "unknown",
+      "symbols": [
+        "clean_files",
+        "impact_level",
+        "strongest_level",
+        "estimate_refactor_impact",
+        "recommendation_overall_impact",
+        "cycle_recommendations",
+        "layer_recommendation",
+        "hotspot_recommendation",
+        "recommendation_key",
+        "generate_refactor_recommendations"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/config.py",
+        "core/git_intelligence.py"
+      ],
+      "hash": "976eaf7a4a1c18b101e4de45ab69bb62a2c91b5b48fe597ff42870bf0002ac46",
+      "language": "python",
+      "path": "core/repositories.py",
+      "role": "unknown",
+      "symbols": [
+        "utc_now",
+        "load_repository_registry",
+        "save_repository_registry",
+        "repository_name_from_path",
+        "repository_name_from_github_url",
+        "has_source_files",
+        "normalize_local_path",
+        "validate_local_repository",
+        "validate_github_url",
+        "clone_directory_for_url",
+        "cleanup_old_temporary_repositories",
+        "clone_or_reuse_github_repository"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 4,
+      "depends_on": [],
+      "hash": "8182976c7e02a4223740261cdfa33148518fd60fa9a48e2122fdb8625cf61c45",
+      "language": "python",
+      "path": "core/rules_shared.py",
+      "role": "unknown",
+      "symbols": [
+        "layer_violation_weight",
+        "hotspot_growth_score",
+        "calculate_structural_drift_score",
+        "classify_architecture_change",
+        "recommendation_from_risk"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "core/config.py"
+      ],
+      "hash": "1dcb4d3896d838d45d537cdc6ff56151eca2d6166d27d30e65bb876f082b7698",
+      "language": "python",
+      "path": "core/sarif.py",
+      "role": "unknown",
+      "symbols": [
+        "repo_path",
+        "finding_fingerprint",
+        "_message",
+        "_result",
+        "build_sarif",
+        "write_sarif"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "parsers/__init__.py"
+      ],
+      "hash": "9d8c5043818b06fb5986badfd2bb7ba3120f08e9a225dffb92f7829df59d26c0",
+      "language": "python",
+      "path": "core/scope.py",
+      "role": "unknown",
+      "symbols": [
+        "_is_within_root",
+        "resolve_selected_paths",
+        "expand_related_files",
+        "build_analysis_scope",
+        "collect_indexed_files"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 6,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/config.py",
+        "core/rules_shared.py",
+        "graph/dependencies.py",
+        "reports/architecture.py"
+      ],
+      "hash": "03e77a6fda5d3968e9fa81a66ac9192f81c8222a72c7113d08ffb8a11f8a1c0a",
+      "language": "python",
+      "path": "core/snapshots.py",
+      "role": "unknown",
+      "symbols": [
+        "ensure_snapshot_dir",
+        "get_snapshot_timestamp",
+        "get_snapshot_filename",
+        "create_snapshot_payload",
+        "save_architecture_snapshot",
+        "get_snapshot_path",
+        "load_snapshot_file",
+        "load_all_snapshots",
+        "calculate_score_trend",
+        "build_architecture_history",
+        "issue_identity",
+        "cycle_identity"
+      ]
+    },
+    {
+      "cluster": "core",
+      "depended_on_by_count": 3,
+      "depends_on": [
+        "core/git_intelligence.py",
+        "core/snapshots.py",
+        "graph/dependencies.py"
+      ],
+      "hash": "2db8da66317b56da95045bbe72835024f240fece101df51f3f19a2cb11d6c988",
+      "language": "python",
+      "path": "core/stability_intelligence.py",
+      "role": "unknown",
+      "symbols": [
+        "clamp_score",
+        "file_subsystem",
+        "snapshot_hotspots",
+        "collect_cycle_files",
+        "collect_issue_files",
+        "compare_git_snapshots",
+        "recurrence_counts",
+        "file_volatility_score",
+        "build_volatile_files",
+        "all_project_files",
+        "build_stable_files",
+        "subsystem_metrics"
+      ]
+    },
+    {
+      "cluster": "graph",
+      "depended_on_by_count": 0,
+      "depends_on": [],
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "language": "python",
+      "path": "graph/__init__.py",
+      "role": "unknown",
+      "symbols": []
+    },
+    {
+      "cluster": "graph",
+      "depended_on_by_count": 7,
+      "depends_on": [
+        "core/config.py",
+        "core/incremental.py",
+        "core/layers.py",
+        "parsers/__init__.py",
+        "parsers/javascript.py",
+        "parsers/python.py"
+      ],
+      "hash": "29a1321dd6cce09df2228ef542dabacd9f2de3dec314b03027b09f8829e71ad0",
+      "language": "python",
+      "path": "graph/dependencies.py",
+      "role": "unknown",
+      "symbols": [
+        "get_imports",
+        "collect_python_files",
+        "build_project_index",
+        "build_dependency_graph",
+        "graph_records",
+        "build_module_index",
+        "unique_module_suffix_match",
+        "_exact_or_suffix",
+        "_resolve_python_module",
+        "_is_from_import",
+        "resolve_python_import",
+        "resolve_import_to_file"
+      ]
+    },
+    {
+      "cluster": "root",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/baseline.py",
+        "core/decision_engine.py",
+        "core/evolution_intelligence.py",
+        "core/explainer.py",
+        "core/git_intelligence.py",
+        "core/project.py",
+        "core/repositories.py",
+        "core/snapshots.py",
+        "core/stability_intelligence.py",
+        "graph/dependencies.py",
+        "reports/architecture.py"
+      ],
+      "hash": "a313ec9f553deca6fba46d0509518b7d4326045dc038ae712e930588894dd91d",
+      "language": "python",
+      "path": "main.py",
+      "role": "unknown",
+      "symbols": [
+        "resolve_repository_path",
+        "default_repository_path",
+        "parse_select_query",
+        "vscode_cli_candidates",
+        "vscode_cli_path",
+        "open_in_vscode",
+        "reveal_in_file_manager",
+        "safe_source_path",
+        "open_result_page",
+        "liquid_glass_styles",
+        "landing_visual_styles",
+        "liquid_action_button"
+      ]
+    },
+    {
+      "cluster": "parsers",
+      "depended_on_by_count": 4,
+      "depends_on": [
+        "core/config.py",
+        "parsers/javascript.py",
+        "parsers/python.py"
+      ],
+      "hash": "8a3210f5fd9fb0edf2c78028de96ea94a697b46a90ef5d26ab916816de59cc33",
+      "language": "python",
+      "path": "parsers/__init__.py",
+      "role": "unknown",
+      "symbols": [
+        "language_for_path",
+        "parse_source_file",
+        "is_test_filename",
+        "collect_source_files"
+      ]
+    },
+    {
+      "cluster": "parsers",
+      "depended_on_by_count": 3,
+      "depends_on": [],
+      "hash": "6d5ef924f2b61b0c0b301a92a9fa30bc241e9b2caddf883f0d025ab727ef0156",
+      "language": "python",
+      "path": "parsers/javascript.py",
+      "role": "unknown",
+      "symbols": [
+        "_type_only_clause",
+        "strip_comments",
+        "parse_javascript_file",
+        "_candidate_files",
+        "_first_existing",
+        "_match_path_pattern",
+        "resolve_javascript_specifier",
+        "_load_jsonc",
+        "_read_compiler_options",
+        "_inside",
+        "_to_project_rel",
+        "load_module_resolution"
+      ]
+    },
+    {
+      "cluster": "parsers",
+      "depended_on_by_count": 2,
+      "depends_on": [],
+      "hash": "235ec8072c60345c71d7c7abe57fc96873c615a246677ca986901186c4aca72d",
+      "language": "python",
+      "path": "parsers/python.py",
+      "role": "unknown",
+      "symbols": [
+        "_read_source",
+        "parse_python_file",
+        "_is_type_checking_test",
+        "_iter_imports",
+        "_node_loc",
+        "_complexity",
+        "python_module_from_path",
+        "absolute_python_module"
+      ]
+    },
+    {
+      "cluster": "reports",
+      "depended_on_by_count": 0,
+      "depends_on": [],
+      "hash": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "language": "python",
+      "path": "reports/__init__.py",
+      "role": "unknown",
+      "symbols": []
+    },
+    {
+      "cluster": "reports",
+      "depended_on_by_count": 3,
+      "depends_on": [
+        "analyzers/architecture.py",
+        "core/config.py",
+        "core/rules_shared.py",
+        "graph/dependencies.py",
+        "rules.py"
+      ],
+      "hash": "b39321378284446769ba2c2a82b58c9b28a686dd6314034622403b2a1d069c4d",
+      "language": "python",
+      "path": "reports/architecture.py",
+      "role": "unknown",
+      "symbols": [
+        "get_rating_label",
+        "build_executive_summary",
+        "build_prioritized_refactor_plan",
+        "build_risk_breakdown_by_layer",
+        "prioritize_issues",
+        "build_architecture_report",
+        "compare_dependency_graphs",
+        "calculate_change_impact_scores",
+        "identify_primary_cause_files",
+        "generate_refactor_plan",
+        "summarize_drift_intelligence",
+        "dominant_impacted_layer"
+      ]
+    },
+    {
+      "cluster": "root",
+      "depended_on_by_count": 1,
+      "depends_on": [],
+      "hash": "0e3310832ec7838e31c4dee05a88ed0f1fdc0fbeef74485bba7226898223ca30",
+      "language": "python",
+      "path": "rules.py",
+      "role": "unknown",
+      "symbols": []
+    }
+  ],
+  "layers": [
+    {
+      "classification": "insufficient",
+      "confidence": 0.48,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "9 resolved import(s) leave analyzers/ toward core/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 4,
+      "files": [
+        "analyzers/__init__.py",
+        "analyzers/architecture.py",
+        "analyzers/findings.py",
+        "analyzers/inference.py"
+      ],
+      "name": "analyzers",
+      "role": "unknown"
+    },
+    {
+      "classification": "insufficient",
+      "confidence": 0.4,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "7 resolved import(s) leave core/ toward analyzers/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 23,
+      "files": [
+        "core/__init__.py",
+        "core/accepted.py",
+        "core/adaptive.py",
+        "core/baseline.py",
+        "core/config.py",
+        "core/decision_engine.py",
+        "core/evolution_intelligence.py",
+        "core/explainer.py",
+        "core/git_intelligence.py",
+        "core/github_check.py",
+        "core/incremental.py",
+        "core/layers.py",
+        "core/pr_intelligence.py",
+        "core/pr_review.py",
+        "core/prioritization.py",
+        "core/project.py",
+        "core/refactor_intelligence.py",
+        "core/repositories.py",
+        "core/rules_shared.py",
+        "core/sarif.py",
+        "core/scope.py",
+        "core/snapshots.py",
+        "core/stability_intelligence.py"
+      ],
+      "name": "core",
+      "role": "unknown"
+    },
+    {
+      "classification": "insufficient",
+      "confidence": 0.48,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "3 resolved import(s) leave graph/ toward core/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 2,
+      "files": [
+        "graph/__init__.py",
+        "graph/dependencies.py"
+      ],
+      "name": "graph",
+      "role": "unknown"
+    },
+    {
+      "classification": "insufficient",
+      "confidence": 0.48,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "1 resolved import(s) leave parsers/ toward core/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 3,
+      "files": [
+        "parsers/__init__.py",
+        "parsers/javascript.py",
+        "parsers/python.py"
+      ],
+      "name": "parsers",
+      "role": "unknown"
+    },
+    {
+      "classification": "insufficient",
+      "confidence": 0.48,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "2 resolved import(s) leave reports/ toward core/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 2,
+      "files": [
+        "reports/__init__.py",
+        "reports/architecture.py"
+      ],
+      "name": "reports",
+      "role": "unknown"
+    },
+    {
+      "classification": "insufficient",
+      "confidence": 0.4,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "20 resolved import(s) leave root/ toward core/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 3,
+      "files": [
+        "cli.py",
+        "main.py",
+        "rules.py"
+      ],
+      "name": "root",
+      "role": "unknown"
+    }
+  ],
+  "notes": [
+    "Not enough repeated structure to treat this as an established architecture. Findings are limited to proven graph facts such as cycles."
+  ],
+  "patterns": [],
+  "persistence_access": [],
+  "project_root": ".",
+  "repository": "ADRE",
+  "saved_at": "2026-12-03T18:43:33+00:00",
+  "schema_version": 1,
+  "scope": {
+    "analyzed_file_count": 37,
+    "analyzed_files": [
+      "analyzers/__init__.py",
+      "analyzers/architecture.py",
+      "analyzers/findings.py",
+      "analyzers/inference.py",
+      "cli.py",
+      "core/__init__.py",
+      "core/accepted.py",
+      "core/adaptive.py",
+      "core/baseline.py",
+      "core/config.py",
+      "core/decision_engine.py",
+      "core/evolution_intelligence.py",
+      "core/explainer.py",
+      "core/git_intelligence.py",
+      "core/github_check.py",
+      "core/incremental.py",
+      "core/layers.py",
+      "core/pr_intelligence.py",
+      "core/pr_review.py",
+      "core/prioritization.py",
+      "core/project.py",
+      "core/refactor_intelligence.py",
+      "core/repositories.py",
+      "core/rules_shared.py",
+      "core/sarif.py",
+      "core/scope.py",
+      "core/snapshots.py",
+      "core/stability_intelligence.py",
+      "graph/__init__.py",
+      "graph/dependencies.py",
+      "main.py",
+      "parsers/__init__.py",
+      "parsers/javascript.py",
+      "parsers/python.py",
+      "reports/__init__.py",
+      "reports/architecture.py",
+      "rules.py"
+    ],
+    "excluded_directories": [
+      ".architect",
+      ".architect_repositories",
+      ".git",
+      ".idea",
+      ".mypy_cache",
+      ".next",
+      ".nuxt",
+      ".pytest_cache",
+      ".tox",
+      ".venv",
+      ".vscode",
+      "__pycache__",
+      "__tests__",
+      "benchmark",
+      "benchmarks",
+      "build",
+      "coverage",
+      "demo",
+      "dist",
+      "docs",
+      "example",
+      "examples",
+      "generated",
+      "htmlcov",
+      "migrations",
+      "node_modules",
+      "sample",
+      "samples",
+      "site-packages",
+      "snapshots",
+      "spec",
+      "specs",
+      "test",
+      "tests",
+      "vendor",
+      "venv"
+    ],
+    "expand_related": true,
+    "expanded_files": [],
+    "incremental": {
+      "added": 0,
+      "added_files": [],
+      "cache_reason": "ok",
+      "cache_used": true,
+      "changed": 2,
+      "changed_files": [
+        "core/github_check.py",
+        "main.py"
+      ],
+      "deleted": 0,
+      "deleted_files": [],
+      "discovered": 37,
+      "invalidated": 16,
+      "invalidated_files": [
+        "analyzers/architecture.py",
+        "cli.py",
+        "core/baseline.py",
+        "core/decision_engine.py",
+        "core/evolution_intelligence.py",
+        "core/explainer.py",
+        "core/git_intelligence.py",
+        "core/github_check.py",
+        "core/pr_review.py",
+        "core/project.py",
+        "core/repositories.py",
+        "core/snapshots.py",
+        "core/stability_intelligence.py",
+        "graph/dependencies.py",
+        "main.py",
+        "reports/architecture.py"
+      ],
+      "parsed": 2,
+      "parsed_files": [
+        "core/github_check.py",
+        "main.py"
+      ],
+      "reused": 35,
+      "reused_files": [
+        "analyzers/__init__.py",
+        "analyzers/architecture.py",
+        "analyzers/findings.py",
+        "analyzers/inference.py",
+        "cli.py",
+        "core/__init__.py",
+        "core/accepted.py",
+        "core/adaptive.py",
+        "core/baseline.py",
+        "core/config.py",
+        "core/decision_engine.py",
+        "core/evolution_intelligence.py",
+        "core/explainer.py",
+        "core/git_intelligence.py",
+        "core/incremental.py",
+        "core/layers.py",
+        "core/pr_intelligence.py",
+        "core/pr_review.py",
+        "core/prioritization.py",
+        "core/project.py",
+        "core/refactor_intelligence.py",
+        "core/repositories.py",
+        "core/rules_shared.py",
+        "core/sarif.py",
+        "core/scope.py",
+        "core/snapshots.py",
+        "core/stability_intelligence.py",
+        "graph/__init__.py",
+        "graph/dependencies.py",
+        "parsers/__init__.py",
+        "parsers/javascript.py",
+        "parsers/python.py",
+        "reports/__init__.py",
+        "reports/architecture.py",
+        "rules.py"
+      ]
+    },
+    "indexed_file_count": 37,
+    "languages": {
+      "python": 37
+    },
+    "missing_paths": [],
+    "parse_errors": 0,
+    "project_root": ".",
+    "selected_files": [],
+    "selected_paths": [],
+    "selection_mode": "repository",
+    "truncated": false,
+    "unsupported_files": 0
+  },
+  "skip_paths": [],
+  "summary_path": ""
+}

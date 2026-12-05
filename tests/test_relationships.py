@@ -7,8 +7,8 @@ from analyzers.architecture import analyze_project_architecture
 from core.baseline import save_architecture_baseline
 from core.layers import filename_role_token, label_file, refine_relationship_clusters
 from core.pr_review import DRIFT, PASS, review_pull_request
-from test_baseline import write_tree
-from test_pr_review import SCRATCH, commit_all, init_repo
+from tests.test_baseline import write_tree
+from tests.test_pr_review import SCRATCH, commit_all, init_repo
 
 
 def finding_types(analysis):

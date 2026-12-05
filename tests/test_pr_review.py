@@ -20,7 +20,7 @@ from core.pr_review import (
     exit_code_for,
     review_pull_request,
 )
-from test_baseline import CLEAN_LAYERED, write_tree
+from tests.test_baseline import CLEAN_LAYERED, write_tree
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

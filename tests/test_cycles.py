@@ -14,7 +14,7 @@ from graph.dependencies import (
     detect_cycles,
     shortest_cycle_through,
 )
-from test_baseline import CLEAN_LAYERED, write_tree
+from tests.test_baseline import CLEAN_LAYERED, write_tree
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+from contextlib import redirect_stdout
 
 from analyzers.architecture import analyze_project_architecture
 from core.accepted import apply_accepted, load_accepted
@@ -21,7 +22,8 @@ from core.git_intelligence import (
     detect_architecture_drift,
     extract_git_snapshots,
 )
-from core.github_check import format_github_check, write_github_output
+from core.github_check import format_github_check, write_github_output, write_step_outputs
+from core.sarif import write_sarif
 from core.pr_review import exit_code_for, review_pull_request
 from core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
 from core.stability_intelligence import analyze_architecture_stability
@@ -719,6 +721,12 @@ def command_blame_architecture(args):
     return 0
 
 
+def _pr_result_for_json(result):
+    payload = dict(result)
+    payload.pop("architecture", None)
+    return payload
+
+
 def command_pr_check(args):
     result = review_pull_request(
         getattr(args, "path", ".") or ".",
@@ -726,9 +734,21 @@ def command_pr_check(args):
         args.head_branch,
         baseline_path=getattr(args, "against", None),
     )
-    print_pr_review(result)
+    sarif_path = getattr(args, "sarif", None)
+    if sarif_path:
+        write_sarif(result, sarif_path)
+    if getattr(args, "format", "text") == "json":
+        print(json.dumps(_pr_result_for_json(result), indent=2, sort_keys=True, default=str))
+    else:
+        print_pr_review(result)
     if os.environ.get("GITHUB_ACTIONS") or os.environ.get("GITHUB_STEP_SUMMARY"):
-        write_github_output(result)
+        if getattr(args, "format", "text") == "json":
+            # Keep stdout pure JSON; annotations still go to the summary file.
+            with redirect_stdout(sys.stderr):
+                write_github_output(result)
+        else:
+            write_github_output(result)
+        write_step_outputs(result, sarif_path)
     return exit_code_for(result)
 
 
@@ -843,6 +863,8 @@ def build_parser():
         help="Project path inside the git repository to analyze (default: current directory)",
     )
     pr_check_parser.add_argument("--against", help="Baseline JSON path (default: base ref .architect/baseline.json)")
+    pr_check_parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
+    pr_check_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
     pr_check_parser.set_defaults(func=command_pr_check)
 
     pr_review_parser = subparsers.add_parser("pr-review", help="Same as pr-check: compare a PR against the accepted baseline")
@@ -850,6 +872,8 @@ def build_parser():
     pr_review_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_review_parser.add_argument("--path", default=".")
     pr_review_parser.add_argument("--against", default=None)
+    pr_review_parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
+    pr_review_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
     pr_review_parser.set_defaults(func=command_pr_check)
 
     return parser

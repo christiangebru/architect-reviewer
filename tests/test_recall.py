@@ -16,8 +16,8 @@ from core.pr_review import (
     review_pull_request,
 )
 from graph.dependencies import unique_module_suffix_match
-from test_baseline import write_tree
-from test_pr_review import SCRATCH, commit_all, init_repo
+from tests.test_baseline import write_tree
+from tests.test_pr_review import SCRATCH, commit_all, init_repo
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -550,7 +550,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_github_check_missing_baseline_required(self):
         os.remove(os.path.join(self.root, ".architect", "baseline.json"))
-        from test_pr_review import git
+        from tests.test_pr_review import git
         git(self.root, ["add", "-A"])
         missing = commit_all(self.root, "drop baseline")
         write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
@@ -563,7 +563,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         path = os.path.join(self.root, ".architect", "baseline.json")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("{not json")
-        from test_pr_review import git
+        from tests.test_pr_review import git
         git(self.root, ["add", "-A"])
         invalid = commit_all(self.root, "break baseline")
         write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})

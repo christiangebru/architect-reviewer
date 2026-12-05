@@ -90,9 +90,53 @@ If the base tree cannot be analyzed, the review falls back to comparing against 
 
 ## GitHub Actions
 
-The included workflow runs on `pull_request` opened, synchronize, and reopened.
+ADRE ships as a GitHub Action. Add it to any repository:
 
-It compares the checked-out PR tree against `.architect/baseline.json` from the base SHA and fails the check when new drift is found. The check summary includes the changed relationship, established architecture, reason, evidence, and confidence. It does not dump the full analyzer report.
+```yaml
+name: Architecture
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the base commit and merge base must exist
+      - uses: <owner>/ADRE@<tag>  # or a commit SHA
+        with:
+          path: .                 # project directory inside the repository
+```
+
+The action compares the checked-out PR tree with the base commit, using `.architect/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `accepted-count` and `sarif-file`.
+
+| Input | Default | |
+|---|---|---|
+| `path` | `.` | Project directory to analyze |
+| `base` | PR base SHA | Base commit or ref |
+| `head` | `github.sha` | Checked-out commit |
+| `baseline` | base commit's `.architect/baseline.json` | Baseline file |
+| `sarif-file` | (none) | Also write SARIF 2.1.0 here |
+| `python-version` | `3.12` | Python used to run ADRE |
+| `setup-python` | `true` | `false` uses the runner's Python |
+
+To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
+
+```yaml
+      - uses: <owner>/ADRE@<tag>
+        id: adre
+        with:
+          sarif-file: adre.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && steps.adre.outputs.sarif-file != ''
+        with:
+          sarif_file: adre.sarif
+          category: adre
+```
 
 Commit a baseline on the default branch before relying on CI:
 
@@ -102,9 +146,16 @@ git add .architect/baseline.json
 git commit -m "Save architecture baseline"
 ```
 
-`.architect/baseline.json` is meant to be committed. `.architect/parse-cache.json` stays local and is gitignored.
+`.architect/baseline.json` and `.architect/accepted.json` are meant to be committed. `.architect/parse-cache.json` stays local and is gitignored.
 
 `pr-review` analyzes the current checkout. In CI that is the pull request merge commit (`github.sha`). Locally, check out the PR head first.
+
+Machine-readable output for other CI systems:
+
+```
+./architect pr-review origin/main HEAD --format json
+./architect pr-review origin/main HEAD --sarif adre.sarif
+```
 
 ---
 
@@ -176,6 +227,18 @@ Unchanged files are reused from `.architect/parse-cache.json` by content hash. C
 - Cycles are detected on the import-time graph only. Imports inside `if TYPE_CHECKING:`, TypeScript `import type` / all-`type` named imports, function-local imports, and dynamic `import()` still count as dependencies for layer drift, but cannot form a cycle.
 - Cycles are tracked as groups of files that import each other (strongly connected components). A new import between files already in the same group is not new drift; a file joining a group is.
 - Intentional load-time cycles, such as the Flask pattern of importing routes at the bottom of a package `__init__.py`, are still reported. If they already exist in the baseline or on the base branch they are not new PR drift.
+
+---
+
+## Development
+
+The CLI and engine use only the Python standard library (3.9+). `requirements.txt` lists FastAPI and Uvicorn for the optional local web UI (`main.py`).
+
+```
+python3 -m unittest discover
+```
+
+Web UI tests are skipped when FastAPI is not installed. CI runs the suite on Python 3.9 and 3.12, and this repository checks its own pull requests with its own action against its committed baseline.
 
 ---
 

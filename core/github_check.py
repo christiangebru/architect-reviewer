@@ -113,15 +113,28 @@ def format_github_check(result):
     return "\n".join(lines).strip() + "\n"
 
 
+def _escape_data(value):
+    """Escape a workflow-command message (GitHub Actions rules)."""
+    text = str(value or "")
+    text = "".join(char for char in text if char.isprintable() or char in "\r\n")
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(value):
+    return _escape_data(value).replace(":", "%3A").replace(",", "%2C")
+
+
 def _safe_workflow_value(value):
     text = str(value or "").replace("\r", " ").replace("\n", " ")
     return "".join(char for char in text if char.isprintable() or char == " ")
 
 
 def github_annotations(result):
+    """Annotations with repository-relative paths (findings are project-relative)."""
     annotations = []
     if result.get("status") != DRIFT:
         return annotations
+    prefix = result.get("project_prefix") or ""
     for item in result.get("drift") or []:
         path = item.get("file") or (item.get("affected_files") or [""])[0]
         if not path:
@@ -129,13 +142,43 @@ def github_annotations(result):
         message = item.get("reason") or item.get("problem") or "Architectural drift detected."
         line = item.get("line")
         annotation = {
-            "path": _safe_workflow_value(path),
+            "path": _safe_workflow_value(prefix + path.replace("\\", "/")),
             "message": _safe_workflow_value(message),
+            "title": _safe_workflow_value("ADRE: {0}".format(item.get("issue_type") or "drift")),
         }
         if line is not None and str(line).isdigit() and int(line) > 0:
             annotation["line"] = int(line)
         annotations.append(annotation)
     return annotations
+
+
+def workflow_command(annotation):
+    properties = ["file={0}".format(_escape_property(annotation["path"]))]
+    if annotation.get("line"):
+        properties.append("line={0}".format(int(annotation["line"])))
+    if annotation.get("title"):
+        properties.append("title={0}".format(_escape_property(annotation["title"])))
+    return "::error {0}::{1}".format(",".join(properties), _escape_data(annotation["message"]))
+
+
+def write_step_outputs(result, sarif_path=None):
+    """Expose status and counts to later workflow steps via $GITHUB_OUTPUT."""
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if not output_path:
+        return
+    values = {
+        "status": result.get("status") or "ERROR",
+        "drift-count": len(result.get("drift") or []),
+        "accepted-count": len(result.get("accepted_drift") or []),
+    }
+    if sarif_path:
+        values["sarif-file"] = sarif_path
+    try:
+        with open(output_path, "a", encoding="utf-8") as handle:
+            for key, value in values.items():
+                handle.write("{0}={1}\n".format(key, _safe_workflow_value(str(value))))
+    except OSError:
+        pass
 
 
 def write_github_output(result, markdown=None):
@@ -153,8 +196,5 @@ def write_github_output(result, markdown=None):
         except OSError:
             pass
     for item in github_annotations(result):
-        if item.get("line"):
-            print("::error file={0},line={1}::{2}".format(item["path"], item["line"], item["message"]))
-        else:
-            print("::error file={0}::{1}".format(item["path"], item["message"]))
+        print(workflow_command(item))
     return markdown

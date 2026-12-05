@@ -382,6 +382,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         "base_sha": base_sha,
         "head_sha": head_sha,
         "project_path": project_path,
+        "project_prefix": project_prefix,
         "comparison_mode": comparison.get("comparison_mode"),
         "base_analysis_error": base_analysis_error,
         "renamed_files": comparison.get("renamed_files") or [],

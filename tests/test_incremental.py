@@ -10,7 +10,7 @@ from core.baseline import (
     save_architecture_baseline,
 )
 from core.config import ANALYZER_VERSION, BASELINE_SCHEMA_VERSION
-from test_baseline import CLEAN_LAYERED, EXAMPLES, findings_of, write_tree
+from tests.test_baseline import CLEAN_LAYERED, EXAMPLES, findings_of, write_tree
 
 
 class IncrementalAnalysisTests(unittest.TestCase):

@@ -7,8 +7,8 @@ from analyzers.architecture import analyze_project_architecture
 from core.baseline import compare_to_baseline, save_architecture_baseline
 from core.pr_review import DRIFT, PASS, review_pull_request
 from parsers import collect_source_files, is_test_filename
-from test_baseline import CLEAN_LAYERED, write_tree
-from test_pr_review import SCRATCH, commit_all, init_repo
+from tests.test_baseline import CLEAN_LAYERED, write_tree
+from tests.test_pr_review import SCRATCH, commit_all, init_repo
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

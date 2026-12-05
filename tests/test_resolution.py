@@ -9,7 +9,7 @@ from analyzers.architecture import analyze_project_architecture
 from core.baseline import compare_to_baseline
 from graph.dependencies import build_graph, build_project_index
 from parsers.javascript import parse_javascript_file, strip_comments
-from test_baseline import write_tree
+from tests.test_baseline import write_tree
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
