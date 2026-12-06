@@ -17,6 +17,7 @@ from adre.core.accepted import (
 )
 from adre.core.baseline import compare_to_baseline, load_architecture_baseline, resolve_baseline_path
 from adre.core.declared import load_declared
+from adre.core.scope import truncation_info, truncation_message
 
 
 OK = "ok"
@@ -88,6 +89,10 @@ def review_working_tree(project_path, baseline_path=None, selected_paths=None, e
     comparison["rules_only"] = rules_only
     comparison["baseline_path"] = baseline_path
     comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
+    truncation = truncation_info(analysis.get("scope"))
+    if truncation is not None:
+        truncation["message"] = truncation_message(truncation)
+    comparison["truncation"] = truncation
 
     exit_code = 0
     if comparison["drift"] or (comparison["stale_accepted"] and comparison["fail_on_stale"]):

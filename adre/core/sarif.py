@@ -98,6 +98,18 @@ def _result(finding, project_prefix):
     return result
 
 
+def _invocation(result):
+    """Whether the review ran to completion; the file limit is a warning."""
+    invocation = {"executionSuccessful": result.get("status") not in {"ERROR", "BASELINE_INVALID"}}
+    truncation = result.get("truncation") or {}
+    if truncation:
+        invocation["toolExecutionNotifications"] = [{
+            "level": "error" if result.get("status") == "INCOMPLETE" else "warning",
+            "message": {"text": truncation.get("message") or "The analysis hit the file limit."},
+        }]
+    return invocation
+
+
 def build_sarif(result):
     project_prefix = result.get("project_prefix") or ""
     drift = result.get("drift") or []
@@ -122,10 +134,12 @@ def build_sarif(result):
             "properties": {"analyzerVersion": ANALYZER_VERSION},
         }},
         "results": [_result(item, project_prefix) for item in drift],
+        "invocations": [_invocation(result)],
         "properties": {
             "status": result.get("status"),
             "summary": result.get("summary"),
             "acceptedCount": len(result.get("accepted_drift") or []),
+            "unreviewedChangedFiles": list((result.get("truncation") or {}).get("unreviewed_changed_files") or []),
         },
     }
     return {"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": [run]}

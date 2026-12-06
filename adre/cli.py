@@ -6,7 +6,8 @@ from contextlib import redirect_stdout
 
 from adre.analyzers.architecture import analyze_project_architecture
 from adre import __version__
-from adre.core.config import ANALYZER_VERSION
+from adre.core.config import ANALYZER_VERSION, MAX_ANALYZED_FILES, MAX_FILES_ENV
+from adre.core.scope import truncation_info, truncation_message
 from adre.core.baseline import (
     save_architecture_baseline,
 )
@@ -129,6 +130,8 @@ def print_review(comparison):
     print_header("Architecture Review")
     print("Comparing current analysis against the saved baseline.")
     print(comparison.get("summary") or "No comparison summary.")
+    if (comparison.get("truncation") or {}).get("message"):
+        print("Warning: {0}".format(comparison["truncation"]["message"]))
     if comparison.get("analyzer_version_mismatch"):
         print(
             "Note: baseline analyzer {0} differs from current {1}.".format(
@@ -210,8 +213,9 @@ def print_scope(scope):
         print("Expanded from dependencies: {0}".format(", ".join(scope["expanded_files"][:20])))
     if scope.get("missing_paths"):
         print("Missing selection: {0}".format(", ".join(scope["missing_paths"])))
-    if scope.get("truncated"):
-        print("Note: file indexing was truncated at the analyzer limit.")
+    truncation = truncation_info(scope)
+    if truncation:
+        print("Warning: {0}".format(truncation_message(truncation)))
     if scope.get("unsupported_files"):
         print("Unsupported source files skipped: {0}".format(scope["unsupported_files"]))
     if scope.get("parse_errors"):
@@ -808,6 +812,7 @@ def build_parser():
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze current code. Does not update the saved baseline.")
+    add_max_files_argument(analyze_parser)
     analyze_parser.add_argument("path")
     analyze_parser.add_argument(
         "--select",
@@ -823,6 +828,7 @@ def build_parser():
     analyze_parser.set_defaults(func=command_analyze)
 
     baseline_parser = subparsers.add_parser("baseline", help="Save the current architecture as the accepted baseline")
+    add_max_files_argument(baseline_parser)
     baseline_parser.add_argument("path")
     baseline_parser.add_argument("--select", nargs="+", default=None)
     baseline_parser.add_argument("--no-expand", action="store_true")
@@ -830,6 +836,7 @@ def build_parser():
     baseline_parser.set_defaults(func=command_baseline)
 
     review_parser = subparsers.add_parser("review", help="Compare current analysis against a saved architecture baseline")
+    add_max_files_argument(review_parser)
     review_parser.add_argument("path")
     review_parser.add_argument("--select", nargs="+", default=None)
     review_parser.add_argument("--no-expand", action="store_true")
@@ -837,6 +844,7 @@ def build_parser():
     review_parser.set_defaults(func=command_review)
 
     report_parser = subparsers.add_parser("report", help="Print a terminal architecture report")
+    add_max_files_argument(report_parser)
     report_parser.add_argument("path")
     report_parser.add_argument("--select", nargs="+", default=None)
     report_parser.add_argument("--no-expand", action="store_true")
@@ -879,6 +887,7 @@ def build_parser():
         "pr-check",
         help="Review HEAD against the accepted architecture baseline for a pull request",
     )
+    add_max_files_argument(pr_check_parser)
     pr_check_parser.add_argument("base_branch")
     pr_check_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_check_parser.add_argument(
@@ -892,6 +901,7 @@ def build_parser():
     pr_check_parser.set_defaults(func=command_pr_check)
 
     pr_review_parser = subparsers.add_parser("pr-review", help="Same as pr-check: compare a PR against the accepted baseline")
+    add_max_files_argument(pr_review_parser)
     pr_review_parser.add_argument("base_branch")
     pr_review_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_review_parser.add_argument("--path", default=".")
@@ -901,6 +911,7 @@ def build_parser():
     pr_review_parser.set_defaults(func=command_pr_check)
 
     web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre-cli[web]')")
+    add_max_files_argument(web_parser)
     web_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
     web_parser.add_argument("--port", type=int, default=8000)
     web_parser.set_defaults(func=command_web)
@@ -908,15 +919,38 @@ def build_parser():
     return parser
 
 
+def add_max_files_argument(parser):
+    parser.add_argument(
+        "--max-files",
+        type=int,
+        metavar="N",
+        default=None,
+        help="Analyze at most N source files (default {0}, or ADRE_MAX_FILES; 0 = no limit)".format(MAX_ANALYZED_FILES),
+    )
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-
+    max_files = getattr(args, "max_files", None)
+    if max_files is not None and max_files < 0:
+        print("Error: --max-files must be 0 (no limit) or a positive number.", file=sys.stderr)
+        return 1
+    previous = os.environ.get(MAX_FILES_ENV)
+    if max_files is not None:
+        os.environ[MAX_FILES_ENV] = str(max_files)
     try:
         return args.func(args)
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    finally:
+        # Only for this call: in-process callers (tests, the web UI) keep their setting.
+        if max_files is not None:
+            if previous is None:
+                os.environ.pop(MAX_FILES_ENV, None)
+            else:
+                os.environ[MAX_FILES_ENV] = previous
 
 
 if __name__ == "__main__":

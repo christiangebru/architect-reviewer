@@ -139,3 +139,31 @@ def build_analysis_scope(
 def collect_indexed_files(project_root):
     files, truncated, unsupported = collect_source_files(project_root)
     return files, truncated, unsupported
+
+
+def truncation_info(scope):
+    """None, or how many source files the file limit left out."""
+    scope = scope or {}
+    if not scope.get("truncated"):
+        return None
+    indexed = scope.get("indexed_file_count", 0)
+    skipped = scope.get("skipped_files") or 0
+    return {
+        "max_files": scope.get("max_files"),
+        "indexed_files": indexed,
+        "total_files": scope.get("total_source_files") or indexed + skipped,
+        "skipped_files": skipped,
+    }
+
+
+def truncation_message(info):
+    return (
+        "Only the first {indexed} of {total} source files were analyzed (file limit {limit}); "
+        "{skipped} file(s) and their imports were not checked. Raise the limit with --max-files N "
+        "or the ADRE_MAX_FILES environment variable (0 = no limit)."
+    ).format(
+        indexed=info["indexed_files"],
+        total=info["total_files"],
+        limit=info["max_files"],
+        skipped=info["skipped_files"],
+    )

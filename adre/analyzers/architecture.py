@@ -121,6 +121,9 @@ def analyze_project_architecture(
     )
     scope["excluded_directories"] = sorted(SKIP_DIRS)
     scope["incremental"] = incremental
+    scope["max_files"] = index_meta.get("max_files")
+    scope["total_source_files"] = index_meta.get("total_files", scope.get("indexed_file_count", 0))
+    scope["skipped_files"] = index_meta.get("skipped_files", 0)
 
     analyzed_files = scope["analyzed_files"]
     analyzed_graph = {path: dependency_graph[path] for path in analyzed_files if path in dependency_graph}

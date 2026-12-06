@@ -21,7 +21,8 @@ from adre.core.baseline import (
 from adre.core.declared import declared_rel_path, load_declared_text
 from adre.core.config import BASELINE_DIRNAME, BASELINE_FILENAME
 from adre.core.git_intelligence import get_repo_root, run_git, run_git_command
-from adre.parsers import SUPPORTED_EXTENSIONS
+from adre.core.scope import truncation_info, truncation_message
+from adre.parsers import SUPPORTED_EXTENSIONS, is_collectable_path
 
 
 PASS = "PASS"
@@ -29,6 +30,7 @@ DRIFT = "DRIFT"
 ERROR = "ERROR"
 BASELINE_REQUIRED = "BASELINE_REQUIRED"
 BASELINE_INVALID = "BASELINE_INVALID"
+INCOMPLETE = "INCOMPLETE"
 
 EXIT_CODES = {
     PASS: 0,
@@ -36,6 +38,7 @@ EXIT_CODES = {
     BASELINE_REQUIRED: 3,
     BASELINE_INVALID: 1,
     ERROR: 1,
+    INCOMPLETE: 4,
 }
 
 
@@ -226,6 +229,28 @@ def filter_pr_drift(drift, changed_files):
     return [item for item in drift if finding_touches_changes(item, source_changes)]
 
 
+def unreviewed_changed_files(changed, project_prefix, project_path, analysis):
+    """Changed source files the file limit left out of the head analysis.
+
+    Empty unless the analysis was truncated. Paths are repository-relative.
+    """
+    scope = (analysis or {}).get("scope") or {}
+    if not scope.get("truncated"):
+        return []
+    analyzed = set(scope.get("analyzed_files") or [])
+    missing = []
+    for path in changed or []:
+        if project_prefix and not path.startswith(project_prefix):
+            continue
+        rel_path = path[len(project_prefix):]
+        if not is_collectable_path(rel_path) or rel_path in analyzed:
+            continue
+        if not os.path.isfile(os.path.join(project_path, rel_path)):
+            continue  # deleted in this change
+        missing.append(path)
+    return missing
+
+
 def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", baseline_path=None):
     project_path = os.path.realpath(os.path.abspath(project_path))
     try:
@@ -414,6 +439,21 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
                 len(accepted_drift), accepted_rel_path()
             )
 
+    # Never pass a change that was not fully reviewed: files past the
+    # analyzer's file limit are invisible to the comparison.
+    truncation = truncation_info(analysis.get("scope"))
+    unreviewed = unreviewed_changed_files(changed, project_prefix, project_path, analysis)
+    if truncation is not None:
+        truncation["unreviewed_changed_files"] = unreviewed
+        truncation["message"] = truncation_message(truncation)
+    if unreviewed and status == PASS:
+        status = INCOMPLETE
+        summary = (
+            "{0} changed source file(s) were not reviewed because the project has more source files than the "
+            "file limit ({1}). Raise the limit with --max-files N, the ADRE_MAX_FILES environment variable, "
+            "or the action's max-files input."
+        ).format(len(unreviewed), truncation["max_files"])
+
     return {
         "status": status,
         "title": "ADRE",
@@ -447,6 +487,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         "added_dependencies": comparison.get("added_dependencies") or [],
         "removed_dependencies": comparison.get("removed_dependencies") or [],
         "working_tree_dirty": dirty,
+        "truncation": truncation,
     }
 
 

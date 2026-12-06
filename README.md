@@ -115,9 +115,12 @@ Statuses:
 
 - `PASS` (exit 0) — no new drift versus the accepted baseline
 - `DRIFT` (exit 2) — new architectural drift in the PR
+- `INCOMPLETE` (exit 4) — the PR changes a source file that was not analyzed because the project has more source files than the file limit (see below)
 - `BASELINE_REQUIRED` (exit 3) — no `.adre/baseline.json` on the base ref
 - `BASELINE_INVALID` (exit 1) — baseline could not be loaded
 - `ERROR` (exit 1) — git or analysis failure
+
+**File limit.** ADRE analyzes at most 5,000 source files by default, in a stable (sorted) order. When a project has more, every output says how many files were left out, and a pull request that changes one of them gets `INCOMPLETE` instead of `PASS`. Raise the limit with `--max-files N` (any command), the `ADRE_MAX_FILES` environment variable, or the action's `max-files` input; `0` means no limit.
 
 `pr-review` uses the baseline for the accepted architecture model (layers, directions, established paths), and analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
 
@@ -161,6 +164,7 @@ The action compares the checked-out PR tree with the base commit, using `.adre/b
 | `head` | `github.sha` | Checked-out commit |
 | `baseline` | base commit's `.adre/baseline.json` | Baseline file |
 | `sarif-file` | (none) | Also write SARIF 2.1.0 here |
+| `max-files` | `5000` | Most source files to analyze; `0` = no limit |
 | `python-version` | `3.12` | Python used to run ADRE |
 | `setup-python` | `true` | `false` uses the runner's Python |
 

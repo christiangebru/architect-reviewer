@@ -1,6 +1,6 @@
 import os
 
-from adre.core.config import MAX_ANALYZED_FILES, MAX_FILE_BYTES, SKIP_DIRS
+from adre.core.config import MAX_FILE_BYTES, SKIP_DIRS, max_analyzed_files
 from adre.parsers.go import GO_EXTENSIONS, parse_go_file
 from adre.parsers.javascript import JS_EXTENSIONS, parse_javascript_file
 from adre.parsers.jvm import JVM_EXTENSIONS, language_for_jvm, parse_jvm_file
@@ -51,10 +51,33 @@ def is_test_filename(filename):
     return False
 
 
-def collect_source_files(project_root, max_files=MAX_ANALYZED_FILES):
+def is_collectable_path(rel_path):
+    """True when collect_source_files would pick up this project-relative path
+    (ignoring symlinks and the file limit)."""
+    parts = (rel_path or "").replace("\\", "/").split("/")
+    if not parts or not parts[-1]:
+        return False
+    if any(part in SKIP_DIRS or part.startswith(".") for part in parts[:-1]):
+        return False
+    filename = parts[-1]
+    if filename.startswith(".") or is_test_filename(filename):
+        return False
+    return os.path.splitext(filename)[1].lower() in SUPPORTED_EXTENSIONS
+
+
+def collect_source_files(project_root, max_files=None, stats=None):
+    """Supported source files as (absolute, relative) pairs, in a stable order.
+
+    Returns (files, truncated, unsupported). Past `max_files` (default: the
+    configured limit, 0 = none) files are counted but not returned; pass a
+    dict as `stats` to receive {"max_files", "total_files", "skipped_files"}.
+    """
+    if max_files is None:
+        max_files = max_analyzed_files()
     files = []
     truncated = False
     unsupported = 0
+    skipped = 0
 
     for root, dirs, filenames in os.walk(project_root):
         dirs[:] = [
@@ -79,9 +102,12 @@ def collect_source_files(project_root, max_files=MAX_ANALYZED_FILES):
             if os.path.islink(file_path):
                 continue
             rel_path = os.path.relpath(file_path, project_root)
-            if len(files) >= max_files:
+            if max_files and len(files) >= max_files:
                 truncated = True
-                return files, truncated, unsupported
+                skipped += 1
+                continue
             files.append((file_path, rel_path))
 
+    if stats is not None:
+        stats.update({"max_files": max_files, "total_files": len(files) + skipped, "skipped_files": skipped})
     return files, truncated, unsupported
