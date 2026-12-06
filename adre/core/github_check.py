@@ -37,6 +37,30 @@ def _accepted_lines(result):
     return lines
 
 
+def _warning_lines(result):
+    warnings = result.get("warnings") or []
+    if not warnings:
+        return []
+    lines = [
+        "",
+        "## Warnings ({0})".format(len(warnings)),
+        "",
+        "Below the fail-on threshold (`{0}`: {1}); they do not fail this check:".format(
+            result.get("fail_on"), result.get("fail_on_description") or ""
+        ),
+    ]
+    for item in warnings:
+        location = item.get("file") or ""
+        if location and item.get("line"):
+            location = "{0}:{1}".format(location, item["line"])
+        lines.append("- **{0}** `{1}`: {2}".format(
+            item.get("severity") or "warning",
+            location or item.get("changed") or "",
+            item.get("reason") or item.get("problem") or item.get("issue_type") or "",
+        ))
+    return lines
+
+
 def _truncation_lines(result):
     truncation = result.get("truncation") or {}
     if not truncation:
@@ -65,6 +89,7 @@ def format_github_check(result):
             "",
             "Established architecture: `{0}`".format(established),
         ])
+        lines.extend(_warning_lines(result))
         lines.extend(_truncation_lines(result))
         lines.extend(_accepted_lines(result))
         return "\n".join(lines).strip() + "\n"
@@ -77,6 +102,7 @@ def format_github_check(result):
             "",
             "In the GitHub Action, set the `max-files` input (for example `max-files: 20000`, or `0` for no limit).",
         ])
+        lines.extend(_warning_lines(result))
         lines.extend(_truncation_lines(result))
         lines.extend(_accepted_lines(result))
         return "\n".join(lines).strip() + "\n"
@@ -148,6 +174,7 @@ def format_github_check(result):
     lines.append(
         "To accept an intentional crossing, add an entry with a reason to `.adre/accepted.json`."
     )
+    lines.extend(_warning_lines(result))
     lines.extend(_truncation_lines(result))
     lines.extend(_accepted_lines(result))
     return "\n".join(lines).strip() + "\n"
@@ -170,18 +197,25 @@ def _safe_workflow_value(value):
 
 
 def github_annotations(result):
-    """Annotations with repository-relative paths (findings are project-relative)."""
+    """Annotations with repository-relative paths (findings are project-relative).
+
+    Failing findings are errors; findings below the fail-on threshold are
+    warnings.
+    """
     annotations = []
-    if result.get("status") != DRIFT:
+    if result.get("status") not in {DRIFT, PASS, INCOMPLETE}:
         return annotations
     prefix = result.get("project_prefix") or ""
-    for item in result.get("drift") or []:
+    items = [(item, "error") for item in (result.get("drift") or []) if result.get("status") == DRIFT]
+    items += [(item, "warning") for item in result.get("warnings") or []]
+    for item, level in items:
         path = item.get("file") or (item.get("affected_files") or [""])[0]
         if not path:
             continue
         message = item.get("reason") or item.get("problem") or "Architectural drift detected."
         line = item.get("line")
         annotation = {
+            "level": level,
             "path": _safe_workflow_value(prefix + path.replace("\\", "/")),
             "message": _safe_workflow_value(message),
             "title": _safe_workflow_value("ADRE: {0}".format(item.get("issue_type") or "drift")),
@@ -198,7 +232,8 @@ def workflow_command(annotation):
         properties.append("line={0}".format(int(annotation["line"])))
     if annotation.get("title"):
         properties.append("title={0}".format(_escape_property(annotation["title"])))
-    return "::error {0}::{1}".format(",".join(properties), _escape_data(annotation["message"]))
+    level = "warning" if annotation.get("level") == "warning" else "error"
+    return "::{0} {1}::{2}".format(level, ",".join(properties), _escape_data(annotation["message"]))
 
 
 def write_step_outputs(result, sarif_path=None):
@@ -210,6 +245,7 @@ def write_step_outputs(result, sarif_path=None):
         "status": result.get("status") or "ERROR",
         "drift-count": len(result.get("drift") or []),
         "accepted-count": len(result.get("accepted_drift") or []),
+        "warning-count": len(result.get("warnings") or []),
     }
     if sarif_path:
         values["sarif-file"] = sarif_path

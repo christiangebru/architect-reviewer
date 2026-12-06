@@ -3011,6 +3011,24 @@ def render_review_extras(comparison, notes=None):
     return "\n".join(sections)
 
 
+def render_warning_section(project_path, result, accept):
+    """Findings below the fail-on threshold: shown, not failing."""
+    warnings = result.get("warnings") or []
+    if not warnings:
+        return ""
+    return f"""
+            <section class="glass glass-card mt-6 p-5" data-warnings>
+                <div class="text-sm font-medium text-amber-200">Warnings ({len(warnings)})</div>
+                <p class="mt-2 text-xs text-slate-400">
+                    Below the fail-on threshold <code>{escape(str(result.get("fail_on") or ""))}</code>
+                    ({escape(result.get("fail_on_description") or "")}). Change it with <code>--fail-on</code>,
+                    <code>ADRE_FAIL_ON</code> or the action's <code>fail-on</code> input.
+                </p>
+                <div class="mt-5 space-y-4">{render_issue_cards(project_path, warnings, accept=accept)}</div>
+            </section>
+    """
+
+
 def accepted_notice(state):
     messages = {
         "added": "Added to {0}. Commit it on this branch so the pull-request check accepts the finding too.",
@@ -3091,9 +3109,13 @@ def review_against_baseline(path: str, select: str = "", accepted: str = ""):
     analysis = result["analysis"]
     drift = comparison.get("drift") or []
     stale_fails = bool(comparison.get("stale_accepted")) and comparison.get("fail_on_stale")
+    warnings = comparison.get("warnings") or []
     if drift:
         verdict = "{0} architectural drift finding(s) versus the saved baseline.".format(len(drift))
         badge = status_badge("Drift", "fail")
+    elif warnings and not stale_fails:
+        verdict = "No drift at or above the fail-on threshold; {0} lower-severity warning(s).".format(len(warnings))
+        badge = status_badge("Pass with warnings", "warn")
     elif stale_fails:
         verdict = "No drift, but stale accepted exceptions fail the review."
         badge = status_badge("Stale exceptions", "warn")
@@ -3144,9 +3166,10 @@ def review_against_baseline(path: str, select: str = "", accepted: str = ""):
             <section class="glass glass-card p-5">
                 <div class="text-sm font-medium text-slate-400">Drift findings</div>
                 <div class="mt-5 space-y-4">
-                    {issue_cards_html}
+                    {issue_cards_html if drift or not warnings else '<div class="text-sm text-slate-500">No findings at or above the fail-on threshold.</div>'}
                 </div>
             </section>
+            {render_warning_section(project_path, comparison, {"return_to": "review", "select": select})}
             <div class="mt-6 space-y-6">{render_review_extras(comparison)}</div>
     """
     return page_shell("Architecture Review", encoded_path, repo_context, body)
@@ -3236,6 +3259,7 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
                     {render_issue_cards(project_path, drift, accept={"return_to": "branch", "base": base}) if drift else '<div class="text-sm text-slate-500">No new drift.</div>'}
                 </div>
             </section>
+            {render_warning_section(project_path, result, {"return_to": "branch", "base": base})}
             <div class="mt-6 space-y-6">{render_review_extras(result, notes)}</div>
     """
     return page_shell("Review a branch", encoded_path, repo_context, body, width="max-w-5xl")

@@ -8,6 +8,7 @@ from adre.analyzers.architecture import analyze_project_architecture
 from adre import __version__
 from adre.core.config import ANALYZER_VERSION, MAX_ANALYZED_FILES, MAX_FILES_ENV
 from adre.core.scope import truncation_info, truncation_message
+from adre.core.severity import DEFAULT_FAIL_ON, FAIL_ON_CHOICES, FAIL_ON_ENV
 from adre.core.baseline import (
     save_architecture_baseline,
 )
@@ -169,8 +170,15 @@ def print_review(comparison):
         for rule in stale:
             print("- entry {0}: {1} -> {2} ({3})".format(rule["index"], rule["from"], rule["to"], rule["reason"]))
     drift = comparison.get("drift") or []
+    warnings = comparison.get("warnings") or []
+    if warnings:
+        print("\nWarnings below the fail-on threshold ({0}; {1}):".format(
+            comparison.get("fail_on"), comparison.get("fail_on_description") or ""
+        ))
+        for item in warnings:
+            print_issue(item)
     if not drift:
-        print("\nNo architectural drift findings.")
+        print("\nNo architectural drift findings." if not warnings else "\nNo findings at or above the fail-on threshold.")
         return
     print("\nDrift findings:")
     for item in drift:
@@ -837,6 +845,7 @@ def build_parser():
 
     review_parser = subparsers.add_parser("review", help="Compare current analysis against a saved architecture baseline")
     add_max_files_argument(review_parser)
+    add_fail_on_argument(review_parser)
     review_parser.add_argument("path")
     review_parser.add_argument("--select", nargs="+", default=None)
     review_parser.add_argument("--no-expand", action="store_true")
@@ -888,6 +897,7 @@ def build_parser():
         help="Review HEAD against the accepted architecture baseline for a pull request",
     )
     add_max_files_argument(pr_check_parser)
+    add_fail_on_argument(pr_check_parser)
     pr_check_parser.add_argument("base_branch")
     pr_check_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_check_parser.add_argument(
@@ -902,6 +912,7 @@ def build_parser():
 
     pr_review_parser = subparsers.add_parser("pr-review", help="Same as pr-check: compare a PR against the accepted baseline")
     add_max_files_argument(pr_review_parser)
+    add_fail_on_argument(pr_review_parser)
     pr_review_parser.add_argument("base_branch")
     pr_review_parser.add_argument("head_branch", nargs="?", default="HEAD")
     pr_review_parser.add_argument("--path", default=".")
@@ -912,6 +923,7 @@ def build_parser():
 
     web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre-cli[web]')")
     add_max_files_argument(web_parser)
+    add_fail_on_argument(web_parser)
     web_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
     web_parser.add_argument("--port", type=int, default=8000)
     web_parser.set_defaults(func=command_web)
@@ -929,6 +941,18 @@ def add_max_files_argument(parser):
     )
 
 
+def add_fail_on_argument(parser):
+    parser.add_argument(
+        "--fail-on",
+        choices=FAIL_ON_CHOICES,
+        default=None,
+        help=(
+            "Lowest finding severity that fails the review (default {0}, or ADRE_FAIL_ON). "
+            "Lower-severity findings are reported as warnings; 'none' never fails on drift."
+        ).format(DEFAULT_FAIL_ON),
+    )
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -936,21 +960,26 @@ def main(argv=None):
     if max_files is not None and max_files < 0:
         print("Error: --max-files must be 0 (no limit) or a positive number.", file=sys.stderr)
         return 1
-    previous = os.environ.get(MAX_FILES_ENV)
+    # Command-line settings apply to this call only, so in-process callers
+    # (tests, the web UI) keep their own environment.
+    overrides = {}
     if max_files is not None:
-        os.environ[MAX_FILES_ENV] = str(max_files)
+        overrides[MAX_FILES_ENV] = str(max_files)
+    if getattr(args, "fail_on", None):
+        overrides[FAIL_ON_ENV] = args.fail_on
+    previous = {name: os.environ.get(name) for name in overrides}
+    os.environ.update(overrides)
     try:
         return args.func(args)
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
-        # Only for this call: in-process callers (tests, the web UI) keep their setting.
-        if max_files is not None:
-            if previous is None:
-                os.environ.pop(MAX_FILES_ENV, None)
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
             else:
-                os.environ[MAX_FILES_ENV] = previous
+                os.environ[name] = value
 
 
 if __name__ == "__main__":

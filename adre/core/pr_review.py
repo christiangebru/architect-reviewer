@@ -22,6 +22,7 @@ from adre.core.declared import declared_rel_path, load_declared_text
 from adre.core.config import BASELINE_DIRNAME, BASELINE_FILENAME
 from adre.core.git_intelligence import get_repo_root, run_git, run_git_command
 from adre.core.scope import truncation_info, truncation_message
+from adre.core.severity import fail_on_description, fail_on_setting, split_by_severity
 from adre.parsers import SUPPORTED_EXTENSIONS, is_collectable_path
 
 
@@ -254,6 +255,17 @@ def unreviewed_changed_files(changed, project_prefix, project_path, analysis):
 def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", baseline_path=None):
     project_path = os.path.realpath(os.path.abspath(project_path))
     try:
+        fail_on = fail_on_setting()
+    except ValueError as exc:
+        return {
+            "status": ERROR,
+            "title": "ADRE",
+            "summary": str(exc),
+            "drift": [],
+            "changed_files": [],
+            "error": str(exc),
+        }
+    try:
         repo_root = get_repo_root(project_path)
         base_sha = verify_ref(repo_root, base_ref)
         head_sha = verify_ref(repo_root, head_ref)
@@ -421,6 +433,7 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
             "working_tree_dirty": dirty,
         }
     drift, accepted_drift = apply_accepted(drift, accepted_rules)
+    drift, warnings = split_by_severity(drift, fail_on)
     stale_accepted = stale_accepted_rules(accepted_rules, analysis)
     fail_on_stale = accepted_fail_on_stale(project_path)
     if drift:
@@ -438,6 +451,11 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
             summary = "No new architectural drift detected; {0} finding(s) accepted in {1}.".format(
                 len(accepted_drift), accepted_rel_path()
             )
+
+    if warnings and status == PASS:
+        summary = "No new drift at or above the fail-on threshold ({0}); {1} lower-severity finding(s) reported as warnings.".format(
+            fail_on, len(warnings)
+        )
 
     # Never pass a change that was not fully reviewed: files past the
     # analyzer's file limit are invisible to the comparison.
@@ -460,6 +478,9 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         "summary": summary,
         "drift": drift,
         "raw_drift_count": len(raw_drift),
+        "warnings": warnings,
+        "fail_on": fail_on,
+        "fail_on_description": fail_on_description(fail_on),
         "accepted_drift": accepted_drift,
         "accepted_rules": len(accepted_rules),
         "accepted_file_changed": accepted_file_changed,

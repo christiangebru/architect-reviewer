@@ -29,6 +29,13 @@ inputs:
     description: If set, also write findings as SARIF 2.1.0 to this path (for github/codeql-action/upload-sarif).
     required: false
     default: ""
+  fail-on:
+    description: >-
+      Lowest finding severity that fails the check: critical, high, medium,
+      low (default, every finding fails) or none (report only). Findings
+      below it are reported as warnings.
+    required: false
+    default: ""
   max-files:
     description: >-
       Most source files to analyze (default 5000; 0 = no limit). If a pull
@@ -52,6 +59,9 @@ outputs:
   drift-count:
     description: Number of new drift findings.
     value: ${{ steps.review.outputs.drift-count }}
+  warning-count:
+    description: Number of findings below the fail-on threshold (reported, not failing).
+    value: ${{ steps.review.outputs.warning-count }}
   accepted-count:
     description: Number of findings accepted by .adre/accepted.json.
     value: ${{ steps.review.outputs.accepted-count }}
@@ -78,6 +88,7 @@ runs:
         ADRE_BASELINE: ${{ inputs.baseline }}
         ADRE_SARIF: ${{ inputs.sarif-file }}
         ADRE_MAX_FILES: ${{ inputs.max-files }}
+        ADRE_FAIL_ON: ${{ inputs.fail-on }}
       run: |
         if [ -z "$ADRE_BASE" ]; then
           echo "::error title=ADRE::No base commit. Run on pull_request events or set the 'base' input."

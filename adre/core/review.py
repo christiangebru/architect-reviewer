@@ -18,6 +18,7 @@ from adre.core.accepted import (
 from adre.core.baseline import compare_to_baseline, load_architecture_baseline, resolve_baseline_path
 from adre.core.declared import load_declared
 from adre.core.scope import truncation_info, truncation_message
+from adre.core.severity import fail_on_description, fail_on_setting, split_by_severity
 
 
 OK = "ok"
@@ -50,6 +51,7 @@ def review_working_tree(project_path, baseline_path=None, selected_paths=None, e
         "exit_code": 0,
     }
     try:
+        fail_on = fail_on_setting()
         declared = load_declared(project_path)
         accepted_rules = load_accepted(project_path)
     except ValueError as exc:
@@ -84,6 +86,15 @@ def review_working_tree(project_path, baseline_path=None, selected_paths=None, e
         )
     comparison = compare_to_baseline(baseline, analysis, declared=declared)
     comparison["drift"], comparison["accepted_drift"] = apply_accepted(comparison.get("drift"), accepted_rules)
+    comparison["drift"], comparison["warnings"] = split_by_severity(comparison["drift"], fail_on)
+    comparison["fail_on"] = fail_on
+    comparison["fail_on_description"] = fail_on_description(fail_on)
+    if comparison["warnings"]:
+        comparison["summary"] = (
+            "{0} architectural drift finding(s) versus the saved baseline; {1} lower-severity finding(s) below the fail-on threshold ({2}) reported as warnings."
+            if comparison["drift"] else
+            "No drift at or above the fail-on threshold ({2}); {1} lower-severity finding(s) reported as warnings."
+        ).format(len(comparison["drift"]), len(comparison["warnings"]), fail_on)
     comparison["stale_accepted"] = stale_accepted_rules(accepted_rules, analysis)
     comparison["fail_on_stale"] = accepted_fail_on_stale(project_path)
     comparison["rules_only"] = rules_only
