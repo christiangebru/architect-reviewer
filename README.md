@@ -1,32 +1,67 @@
 # ADRE — Architecture Drift Review Engine
 
+ADRE learns how your code is layered and catches changes that break it, on your machine and on every GitHub pull request.
+
+## Get started
+
+You need Python 3.9 or newer. Open a terminal and copy these lines one at a time.
+
+**1. Install (one time)**
+
+macOS / Linux:
+
+```bash
+python3 -m venv ~/.adre && ~/.adre/bin/pip install adre-cli
+echo 'export PATH="$HOME/.adre/bin:$PATH"' >> ~/.zshrc   # use ~/.bashrc if your shell is bash
+```
+
+Windows (PowerShell):
+
+```powershell
+py -m venv $HOME\.adre; & $HOME\.adre\Scripts\pip install adre-cli
+```
+
+Then close the terminal and open a new one.
+
+**2. Start**
+
+```bash
+cd path/to/your-project
+adre ui
+```
+
+Your browser opens on the project. On Windows, type `& $HOME\.adre\Scripts\adre ui` instead of `adre ui`.
+
+**Other commands**
+
+| Command | What it does |
+|---|---|
+| `adre` | Shows the menu of commands |
+| `adre ui` | Opens the web UI on the current project (Ctrl+C in the terminal stops it) |
+| `adre review` | Checks your uncommitted changes in the terminal |
+| `adre init` | Adds the automatic check to GitHub pull requests (one time per project; then commit and push the file it creates) |
+
+**Update later:** `~/.adre/bin/pip install --upgrade adre-cli` (Windows: `& $HOME\.adre\Scripts\pip install --upgrade adre-cli`).
+
+---
+
 **Zero-config architecture guardrails for pull requests.** ADRE learns the architecture your repository already follows, then fails a pull request only when *that pull request* breaks it: a controller reaching past the service layer into a repository, a reversed dependency, direct database access outside the persistence layer, a new import cycle.
 
 - **No rules to write, nothing to save.** Layers and dependency directions are learned from your main branch on every pull request. You can commit a baseline to pin them, but you don't have to. If you do want rules, declare them in `.adre/architecture.json`, and they are enforced even where inference finds nothing.
 - **Only new drift.** The PR head is compared with its base commit, renames included, so existing debt and unrelated files never fail a PR.
 - **Deterministic and explained.** Every finding names the changed import, the established path it breaks, the evidence and a confidence. No LLM in the loop.
-- **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The CLI has no dependencies.
+- **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The analysis engine has no dependencies, so the Action needs no install step.
 - **Python, JavaScript/TypeScript, Java, Kotlin and Go.**
 
-## Quick start
+## Add ADRE to GitHub pull requests
 
 ```
-pip install adre-cli
 cd your-project
 adre init        # shows the architecture ADRE sees and adds the pull-request check
 git add .github/workflows/architecture.yml && git commit -m "Add ADRE" && git push
 ```
 
 That's all. Every pull request now gets a check that fails on new architecture drift and one comment explaining each finding and how to fix it.
-
-To look around on your own machine:
-
-```
-adre ui          # opens the web UI in your browser, on this project
-adre review      # checks your uncommitted changes
-```
-
-On macOS with Homebrew's Python, `pip install` refuses to install into the system Python. Use a virtual environment: `python3 -m venv ~/.adre && ~/.adre/bin/pip install adre-cli`, then add `~/.adre/bin` to your `PATH`.
 
 ### How it compares
 
