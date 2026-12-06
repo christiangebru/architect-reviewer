@@ -9,6 +9,7 @@ The package version (`adre --version`) is separate from the analyzer version sho
 ### Web UI
 - **Accept with reason** on each drift finding (working-tree and branch review) writes the narrowest matching entry to `.adre/accepted.json`, with the reason you give. Existing settings and entries are kept, duplicates are skipped, and an invalid file is never overwritten.
 - **Get started** checklist on the dashboard: save the baseline, commit it, review your changes, review a branch, and add the GitHub Action (with a ready-to-copy workflow). Steps tick off from the repository state, and the checklist disappears once everything is set up.
+- **Rules** page: a visual editor for `.adre/architecture.json`. It drafts layers from the inferred architecture, supports reordering, strict layering and forbidden dependencies, and previews the files each layer claims, unassigned files, and current dependencies that would break the rules. Invalid rules are never written.
 
 ## [0.1.0] - 2026-12-06
 

@@ -22,7 +22,14 @@ from adre.core.baseline import (
     save_architecture_baseline,
 )
 from adre.core.accepted import accepted_rel_path, add_accepted_entry, suggested_entry
-from adre.core.declared import declared_path
+from adre.core.declared import (
+    declared_path,
+    declared_rel_path,
+    draft_declared,
+    parse_declared,
+    preview_declared,
+    save_declared,
+)
 from adre.core.git_intelligence import run_git, run_git_command
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
@@ -934,6 +941,7 @@ def product_nav(encoded_path=None, repo=None):
                 <a href="/decisions?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Decisions</a>
                 <a href="/explore?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Explore</a>
                 <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Dashboard</a>
+                <a href="/rules?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Rules</a>
                 <a href="/graph?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Graph</a>
                 <a href="/evolution?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Evolution</a>
                 <a href="/stability?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Stability</a>
@@ -1378,6 +1386,7 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
                 {post_button("/save-baseline", {"path": unquote(encoded_path), "select": select_value or None}, "Save baseline", "glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200", confirm="Save the current architecture as the accepted baseline (.adre/baseline.json)?")}
                 <a href="/review?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review against baseline</a>
                 <a href="/review-branch?path={encoded_path}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review a branch</a>
+                <a href="/rules?path={encoded_path}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Edit layer rules</a>
             </div>
         </div>
         <div class="mt-5 grid gap-4 lg:grid-cols-3">
@@ -3114,6 +3123,7 @@ def review_against_baseline(path: str, select: str = "", accepted: str = ""):
                 <div class="mt-5 flex flex-wrap gap-3">
                     <a href="/dashboard?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
                     <a href="/review-branch?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Review a branch</a>
+                    <a href="/rules?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Edit rules</a>
                     {save_button.replace(">Save baseline<", ">Update baseline<")}
                 </div>
             </header>
@@ -3216,6 +3226,307 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
             <div class="mt-6 space-y-6">{render_review_extras(result, notes)}</div>
     """
     return page_shell("Review a branch", encoded_path, repo_context, body, width="max-w-5xl")
+
+
+# --- Rules editor: .adre/architecture.json ---------------------------------
+
+MAX_RULES_JSON = 60000
+
+
+def _lines(value):
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return ""
+    return "\n".join(str(item) for item in value)
+
+
+def render_layer_row(layer):
+    layer = layer if isinstance(layer, dict) else {}
+    return f"""
+        <li class="glass rounded-xl p-4" data-layer>
+            <div class="flex flex-wrap items-start gap-3">
+                <span class="mt-7 w-14 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-500" data-layer-rank></span>
+                <label class="min-w-[10rem] flex-1">
+                    <span class="text-xs uppercase tracking-wide text-slate-500">Layer name</span>
+                    <input data-layer-name value="{escape(str(layer.get("name") or ""), quote=True)}" placeholder="presentation"
+                        class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100">
+                </label>
+                <label class="min-w-[16rem] flex-[2]">
+                    <span class="text-xs uppercase tracking-wide text-slate-500">Paths (one glob per line)</span>
+                    <textarea data-layer-paths rows="2" placeholder="controllers/*"
+                        class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(layer.get("paths")))}</textarea>
+                </label>
+                <div class="mt-5 flex gap-1">
+                    <button type="button" data-move="up" title="Move up" class="glass-btn rounded-lg px-2 py-1 text-sm text-slate-200">↑</button>
+                    <button type="button" data-move="down" title="Move down" class="glass-btn rounded-lg px-2 py-1 text-sm text-slate-200">↓</button>
+                    <button type="button" data-remove title="Remove layer" class="glass-btn rounded-lg px-2 py-1 text-sm text-rose-200">✕</button>
+                </div>
+            </div>
+        </li>
+    """
+
+
+def render_forbidden_row(rule):
+    rule = rule if isinstance(rule, dict) else {}
+    return f"""
+        <li class="glass rounded-xl p-4" data-forbidden>
+            <div class="flex flex-wrap items-start gap-3">
+                <label class="min-w-[12rem] flex-1">
+                    <span class="text-xs uppercase tracking-wide text-slate-500">From (globs)</span>
+                    <textarea data-forbidden-from rows="2" placeholder="controllers/*"
+                        class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(rule.get("from")))}</textarea>
+                </label>
+                <label class="min-w-[12rem] flex-1">
+                    <span class="text-xs uppercase tracking-wide text-slate-500">May not import (globs)</span>
+                    <textarea data-forbidden-to rows="2" placeholder="repositories/*"
+                        class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(rule.get("to")))}</textarea>
+                </label>
+                <label class="min-w-[12rem] flex-1">
+                    <span class="text-xs uppercase tracking-wide text-slate-500">Reason (shown in findings)</span>
+                    <input data-forbidden-reason value="{escape(str(rule.get("reason") or ""), quote=True)}" placeholder="Go through a service."
+                        class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100">
+                </label>
+                <button type="button" data-remove title="Remove rule" class="glass-btn mt-5 rounded-lg px-2 py-1 text-sm text-rose-200">✕</button>
+            </div>
+        </li>
+    """
+
+
+def render_rules_preview(preview):
+    layer_rows = "".join(
+        '<li class="glass rounded-xl px-4 py-3"><div class="flex justify-between gap-3"><span class="font-medium text-slate-100">{name}</span>'
+        '<span class="text-sm {tone}">{count} file(s)</span></div><div class="mt-1 break-all font-mono text-xs text-slate-500">{sample}</div></li>'.format(
+            name=escape(item["name"]),
+            count=item["count"],
+            tone="text-amber-200" if not item["count"] else "text-slate-300",
+            sample=escape(", ".join(item["sample"])) + (" …" if item["count"] > len(item["sample"]) else "")
+            if item["count"] else "No file matches these paths.",
+        )
+        for item in preview["layers"]
+    )
+    unassigned = preview["unassigned"]
+    unassigned_html = (
+        '<p class="mt-4 text-sm text-slate-400">{0} of {1} file(s) belong to no layer; they are not checked by layer order. '
+        '<span class="break-all font-mono text-xs text-slate-500">{2}</span></p>'.format(
+            len(unassigned), preview["file_count"], escape(", ".join(unassigned[:12]) + (" …" if len(unassigned) > 12 else ""))
+        )
+        if unassigned else '<p class="mt-4 text-sm text-emerald-200">Every analyzed file belongs to a layer.</p>'
+    )
+    violations = preview["violations"]
+    if violations:
+        rows = "".join(
+            '<li class="glass rounded-xl px-4 py-3 text-sm text-slate-300">{0}</li>'.format(escape(item.get("reason") or item.get("changed") or ""))
+            for item in violations[:15]
+        )
+        more = '<p class="mt-2 text-xs text-slate-500">and {0} more.</p>'.format(len(violations) - 15) if len(violations) > 15 else ""
+        violations_html = f"""
+            <div class="mt-6 text-sm font-medium text-amber-200">{len(violations)} existing dependenc{"y breaks" if len(violations) == 1 else "ies break"} these rules</div>
+            <p class="mt-1 text-xs leading-5 text-slate-400">
+                With a saved baseline these are grandfathered: reviews only fail on new violations.
+                Without a baseline (rules-only mode) every one of them fails the review.
+            </p>
+            <ul class="mt-3 space-y-2">{rows}</ul>{more}
+        """
+    else:
+        violations_html = '<p class="mt-6 text-sm text-emerald-200">No current dependency breaks these rules.</p>'
+    return f"""
+        <section class="glass glass-card p-5" data-rules-preview>
+            <div class="text-sm font-medium text-slate-400">What these rules mean for the current code</div>
+            <ul class="mt-4 space-y-2">{layer_rows or '<li class="text-sm text-slate-500">No layers declared.</li>'}</ul>
+            {unassigned_html}
+            {violations_html}
+        </section>
+    """
+
+
+def rules_editor_script():
+    return r"""
+    <script>
+    (() => {
+        const form = document.querySelector('[data-rules-form]');
+        if (!form) return;
+        const layers = form.querySelector('[data-layer-list]');
+        const forbidden = form.querySelector('[data-forbidden-list]');
+        const lines = (value) => value.split('\n').map((item) => item.trim()).filter(Boolean);
+        const renumber = () => {
+            const rows = layers.querySelectorAll('[data-layer]');
+            rows.forEach((row, index) => {
+                row.querySelector('[data-layer-rank]').textContent = index === 0 ? 'Top' : (index === rows.length - 1 ? 'Bottom' : String(index + 1));
+            });
+        };
+        form.addEventListener('click', (event) => {
+            const button = event.target.closest('button');
+            if (!button) return;
+            const row = button.closest('[data-layer], [data-forbidden]');
+            if (button.dataset.move === 'up' && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+            if (button.dataset.move === 'down' && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+            if (button.hasAttribute('data-remove')) row.remove();
+            if (button.hasAttribute('data-add-layer')) layers.insertAdjacentHTML('beforeend', document.getElementById('layer-template').innerHTML);
+            if (button.hasAttribute('data-add-forbidden')) forbidden.insertAdjacentHTML('beforeend', document.getElementById('forbidden-template').innerHTML);
+            renumber();
+        });
+        form.addEventListener('submit', () => {
+            const data = {
+                layers: [...layers.querySelectorAll('[data-layer]')].map((row) => ({
+                    name: row.querySelector('[data-layer-name]').value.trim(),
+                    paths: lines(row.querySelector('[data-layer-paths]').value),
+                })).filter((layer) => layer.name || layer.paths.length),
+                strict: form.querySelector('[data-strict]').checked,
+                forbidden: [...forbidden.querySelectorAll('[data-forbidden]')].map((row) => {
+                    const rule = {
+                        from: lines(row.querySelector('[data-forbidden-from]').value),
+                        to: lines(row.querySelector('[data-forbidden-to]').value),
+                    };
+                    const reason = row.querySelector('[data-forbidden-reason]').value.trim();
+                    if (reason) rule.reason = reason;
+                    return rule;
+                }).filter((rule) => rule.from.length || rule.to.length),
+            };
+            form.querySelector('[name=rules_json]').value = JSON.stringify(data);
+        });
+        renumber();
+    })();
+    </script>
+    """
+
+
+def rules_page(project_path, data, source, message="", error="", status_code=200):
+    """The editor for `data` (a dict in the architecture.json format)."""
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+    data = data if isinstance(data, dict) else {}
+    layers = data.get("layers") if isinstance(data.get("layers"), list) else []
+    forbidden = data.get("forbidden") if isinstance(data.get("forbidden"), list) else []
+    preview_html = ""
+    try:
+        declared = parse_declared(data, source=declared_rel_path())
+    except ValueError as exc:
+        declared = None
+        if source == "unsaved":
+            error = error or str(exc)
+    if declared is not None:
+        analysis = analyze_project_architecture(project_path)
+        preview_html = render_rules_preview(preview_declared(declared, analysis))
+    source_note = {
+        "file": "Editing <code>{0}</code>.".format(declared_rel_path()),
+        "draft": (
+            "No <code>{0}</code> yet. This draft comes from the layers ADRE found in the code; adjust it and save.".format(declared_rel_path())
+            if layers else
+            "No <code>{0}</code> yet, and ADRE found no clear layers to start from. Add your layers below.".format(declared_rel_path())
+        ),
+        "unsaved": "Unsaved changes. Save to write <code>{0}</code>.".format(declared_rel_path()),
+        "invalid": "The existing <code>{0}</code> is invalid, so a draft from the code is shown instead. Saving replaces the file.".format(declared_rel_path()),
+    }.get(source, "")
+    message_html = (
+        '<p class="mt-4 rounded-xl border border-emerald-300/30 bg-emerald-950/30 px-4 py-2 text-sm text-emerald-200">{0}</p>'.format(message)
+        if message else ""
+    )
+    error_html = (
+        '<p class="mt-4 rounded-xl border border-rose-300/30 bg-rose-950/30 px-4 py-2 text-sm text-rose-200">{0}</p>'.format(escape(error))
+        if error else ""
+    )
+    body = f"""
+        <header class="mb-8">
+            <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
+            <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture rules</h1>
+            <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+            <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">
+                Declare the layering you intend. Layers are listed top to bottom: a layer may import any layer below it,
+                never one above it, directly or through other modules. ADRE checks these rules on every review, on top of
+                the baseline it learned from the code.
+            </p>
+            <p class="mt-2 text-sm text-slate-400">{source_note}</p>
+            {message_html}{error_html}
+        </header>
+        <form method="post" action="/rules" class="space-y-6" data-rules-form>
+            {csrf_input()}
+            <input type="hidden" name="path" value="{escape(project_path, quote=True)}">
+            <input type="hidden" name="rules_json" value="">
+            <noscript><p class="text-sm text-rose-200">The rules editor needs JavaScript. You can also edit {declared_rel_path()} by hand.</p></noscript>
+            <section class="glass glass-card p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="text-sm font-medium text-slate-400">Layers, top to bottom</div>
+                    <button type="button" data-add-layer class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Add layer</button>
+                </div>
+                <ol class="mt-4 space-y-3" data-layer-list>{"".join(render_layer_row(layer) for layer in layers)}</ol>
+                <label class="mt-5 flex items-start gap-3 text-sm text-slate-300">
+                    <input type="checkbox" data-strict class="mt-1" aria-label="Strict layering" {"checked" if data.get("strict") is True else ""}>
+                    <span><span class="font-medium text-slate-100">Strict layering</span>: a layer may only import the layer directly below it (no skipping, e.g. controllers may not import repositories).</span>
+                </label>
+            </section>
+            <section class="glass glass-card p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-medium text-slate-400">Forbidden dependencies</div>
+                        <p class="mt-1 text-xs text-slate-500">Extra imports that are never allowed, inside or across layers.</p>
+                    </div>
+                    <button type="button" data-add-forbidden class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Add rule</button>
+                </div>
+                <ul class="mt-4 space-y-3" data-forbidden-list>{"".join(render_forbidden_row(rule) for rule in forbidden)}</ul>
+            </section>
+            <div class="flex flex-wrap gap-3">
+                <button type="submit" name="action" value="preview" class="glass-btn rounded-xl px-5 py-3 text-sm font-medium text-slate-200">Preview</button>
+                <button type="submit" name="action" value="save" class="glass-btn source-btn rounded-xl px-5 py-3 text-sm font-semibold">Save rules</button>
+                <a href="/review?path={encoded_path}" class="glass-btn rounded-xl px-5 py-3 text-sm font-medium text-slate-200">Open review</a>
+            </div>
+            <p class="text-xs leading-5 text-slate-500">
+                Pull-request checks read <code>{declared_rel_path()}</code> from the base branch, so commit it on your main branch
+                before relying on it in CI. Paths are globs over project-relative paths; <code>*</code> also matches <code>/</code>,
+                and a file belongs to the first layer that matches it.
+            </p>
+        </form>
+        <div class="mt-8">{preview_html}</div>
+        <template id="layer-template">{render_layer_row({})}</template>
+        <template id="forbidden-template">{render_forbidden_row({})}</template>
+        {rules_editor_script()}
+    """
+    return HTMLResponse(page_shell("Architecture rules", encoded_path, repo_context, body, width="max-w-5xl"), status_code=status_code)
+
+
+@app.get("/rules", response_class=HTMLResponse)
+def rules_editor(path: str, saved: str = ""):
+    project_path = resolve_repository_path(path)
+    if not os.path.isdir(project_path):
+        return HTMLResponse("Repository not found.", status_code=404)
+    file_path = declared_path(project_path)
+    source = "draft"
+    data = None
+    error = ""
+    if os.path.isfile(file_path) and not os.path.islink(file_path):
+        try:
+            with open(file_path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            parse_declared(data, source=declared_rel_path())
+            source = "file"
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            error = "{0}: {1}".format(declared_rel_path(), exc)
+            data = None
+            source = "invalid"
+    if data is None:
+        data = draft_declared((analyze_project_architecture(project_path) or {}).get("architecture"))
+    message = "Saved {0}. Commit it so pull-request checks use it.".format(escape(declared_rel_path())) if saved else ""
+    return rules_page(project_path, data, source, message=message, error=error)
+
+
+def save_rules(fields):
+    project_path = resolve_repository_path(fields.get("path", ""))
+    if not os.path.isdir(project_path):
+        return HTMLResponse("Repository not found.", status_code=404)
+    raw = fields.get("rules_json", "")
+    if len(raw) > MAX_RULES_JSON:
+        return rules_page(project_path, {}, "unsaved", error="The rules are too large.", status_code=400)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return rules_page(project_path, {}, "unsaved", error="The editor sent no rules. Reload the page and try again.", status_code=400)
+    if fields.get("action") != "save":
+        return rules_page(project_path, data, "unsaved")
+    try:
+        save_declared(project_path, data)
+    except (OSError, ValueError) as exc:
+        return rules_page(project_path, data, "unsaved", error="Not saved: {0}".format(exc), status_code=400)
+    return RedirectResponse("/rules?path={0}&saved=1".format(quote(project_path)), status_code=303)
 
 
 @app.get("/evolution", response_class=HTMLResponse)
@@ -3980,3 +4291,11 @@ async def accept_finding_post(request: Request):
     if error:
         return error
     return accept_finding(fields)
+
+
+@app.post("/rules", response_class=HTMLResponse)
+async def save_rules_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return save_rules(fields)

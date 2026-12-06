@@ -12,7 +12,16 @@ from adre.analyzers.architecture import analyze_project_architecture
 from adre.cli import main as cli_main
 from adre.core.accepted import parse_accepted, stale_accepted_rules
 from adre.core.baseline import compare_to_baseline, save_architecture_baseline
-from adre.core.declared import check_declared, parse_declared
+from adre.core.declared import (
+    check_declared,
+    declared_path,
+    declared_to_json,
+    draft_declared,
+    load_declared,
+    parse_declared,
+    preview_declared,
+    save_declared,
+)
 from adre.core.github_check import format_github_check
 from adre.core.pr_review import DRIFT, PASS, review_pull_request
 from adre.graph.dependencies import build_graph, build_project_index
@@ -179,6 +188,65 @@ class DeclaredIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], PASS)
         self.assertTrue(result["declared_file_changed"])
         self.assertIn("takes effect after merge", format_github_check(result))
+
+
+class RulesEditorSupportTests(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.root = tempfile.mkdtemp(prefix="adre-rules-", dir=SCRATCH)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        write_tree(self.root, CLEAN_LAYERED)
+
+    def test_draft_follows_the_inferred_layers(self):
+        analysis = analyze_project_architecture(self.root)
+        draft = draft_declared(analysis["architecture"])
+        self.assertEqual(
+            draft["layers"],
+            [
+                {"name": "presentation", "paths": ["controllers/*"]},
+                {"name": "application", "paths": ["services/*"]},
+                {"name": "data", "paths": ["repositories/*"]},
+            ],
+        )
+        self.assertFalse(draft["strict"])
+        preview = preview_declared(parse_declared(draft), analysis)
+        self.assertEqual([item["count"] for item in preview["layers"]], [1, 1, 1])
+        self.assertEqual(preview["unassigned"], [])
+        self.assertEqual(preview["violations"], [])
+
+    def test_draft_is_empty_without_structure(self):
+        self.assertEqual(draft_declared({})["layers"], [])
+
+    def test_preview_lists_unassigned_files_and_current_violations(self):
+        write_tree(self.root, {"repositories/user_repository.py": "from controllers.user_controller import get_user_http\n",
+                               "scripts/tool.py": "import os\n"})
+        analysis = analyze_project_architecture(self.root)
+        declared = parse_declared({"layers": [
+            {"name": "presentation", "paths": ["controllers/*"]},
+            {"name": "data", "paths": ["repositories/*"]},
+        ]})
+        preview = preview_declared(declared, analysis)
+        self.assertIn("services/user_service.py", preview["unassigned"])
+        self.assertTrue(any(item["issue_type"] == "declared_violation" for item in preview["violations"]))
+
+    def test_save_validates_and_round_trips(self):
+        data = {"layers": [{"name": "web", "paths": ["controllers/*"]}, {"name": "db", "paths": ["repositories/*"]}],
+                "strict": True, "forbidden": [{"from": ["controllers/*"], "to": ["repositories/*"], "reason": "Use a service."}]}
+        save_declared(self.root, data)
+        declared = load_declared(self.root)
+        self.assertEqual(declared_to_json(declared), data)
+        for bad in ({"layers": []}, {"layers": [{"name": "x", "paths": []}]},
+                    {"layers": [{"name": "x", "paths": ["a/*"]}, {"name": "x", "paths": ["b/*"]}]},
+                    {"layers": [{"name": "x", "paths": ["a/*"]}], "strict": "yes"}):
+            with self.assertRaises(ValueError, msg=bad):
+                save_declared(self.root, bad)
+        self.assertEqual(declared_to_json(load_declared(self.root)), data)
+
+    def test_save_creates_the_directory(self):
+        self.assertFalse(os.path.exists(declared_path(self.root)))
+        save_declared(self.root, {"layers": [{"name": "web", "paths": ["controllers/*"]}]})
+        with open(declared_path(self.root), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {"layers": [{"name": "web", "paths": ["controllers/*"]}], "strict": False})
 
 
 class StaleAcceptedTests(unittest.TestCase):

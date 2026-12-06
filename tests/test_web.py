@@ -414,5 +414,75 @@ class OnboardingTests(WebTestCase):
         self.assertIn("path: service", body)
 
 
+
+class RulesEditorTests(WebTestCase):
+    LAYERS = {"layers": [
+        {"name": "presentation", "paths": ["controllers/*"]},
+        {"name": "application", "paths": ["services/*"]},
+        {"name": "data", "paths": ["repositories/*"]},
+    ], "strict": True}
+
+    def declared_file(self):
+        return os.path.join(self.root, ".adre", "architecture.json")
+
+    def test_draft_from_the_code(self):
+        status, _, body = self.get("/rules?path={0}".format(self.root))
+        self.assertEqual(status, 200)
+        self.assertIn("This draft comes from the layers ADRE found", body)
+        for name in ("presentation", "application", "data"):
+            self.assertIn('value="{0}"'.format(name), body)
+        self.assertIn("controllers/*", body)
+        self.assertIn("No current dependency breaks these rules", body)
+        self.assertIn('href="/rules?path=', body)
+        self.assertFalse(os.path.exists(self.declared_file()))
+
+    def test_preview_does_not_write_and_shows_violations(self):
+        write_tree(self.root, ADMIN_SKIP)
+        status, _, body = self.post("/rules", {"path": self.root, "action": "preview", "rules_json": json.dumps(self.LAYERS)})
+        self.assertEqual(status, 200)
+        self.assertIn("Unsaved changes", body)
+        self.assertIn("1 existing dependency breaks these rules", body)
+        self.assertIn("strict layering", body)
+        self.assertFalse(os.path.exists(self.declared_file()))
+
+    def test_save_writes_the_file_and_review_uses_it(self):
+        status, headers, _ = self.post("/rules", {"path": self.root, "action": "save", "rules_json": json.dumps(self.LAYERS)})
+        self.assertEqual(status, 303)
+        self.assertTrue(headers["location"].endswith("&saved=1"))
+        with open(self.declared_file(), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), self.LAYERS)
+        status, _, body = self.get(headers["location"])
+        self.assertIn("Saved .adre/architecture.json", body)
+        self.assertIn("Editing <code>.adre/architecture.json</code>", body)
+        self.assertIn('aria-label="Strict layering" checked', body)
+
+        self.post("/save-baseline", {"path": self.root})
+        write_tree(self.root, ADMIN_SKIP)
+        _, _, body = self.get("/review?path={0}".format(self.root))
+        self.assertIn("Declared architecture from", body)
+        self.assertIn("strict layering", body)
+
+    def test_invalid_rules_are_not_saved(self):
+        bad = {"layers": [{"name": "web", "paths": []}]}
+        status, _, body = self.post("/rules", {"path": self.root, "action": "save", "rules_json": json.dumps(bad)})
+        self.assertEqual(status, 400)
+        self.assertIn("Not saved", body)
+        self.assertFalse(os.path.exists(self.declared_file()))
+        status, _, body = self.post("/rules", {"path": self.root, "action": "save", "rules_json": ""})
+        self.assertEqual(status, 400)
+
+    def test_save_needs_the_token(self):
+        status, _, _ = self.post("/rules", {"path": self.root, "action": "save", "rules_json": json.dumps(self.LAYERS)}, token=False)
+        self.assertEqual(status, 403)
+        self.assertFalse(os.path.exists(self.declared_file()))
+
+    def test_invalid_existing_file_falls_back_to_a_draft(self):
+        write_tree(self.root, {".adre/architecture.json": "{oops"})
+        status, _, body = self.get("/rules?path={0}".format(self.root))
+        self.assertEqual(status, 200)
+        self.assertIn("is invalid, so a draft from the code is shown", body)
+        self.assertIn('value="presentation"', body)
+
+
 if __name__ == "__main__":
     unittest.main()
