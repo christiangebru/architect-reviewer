@@ -1,25 +1,29 @@
+import hmac
 import json
 import os
 import platform
+import secrets
 import shutil
 import subprocess
 from datetime import datetime, timezone
 from html import escape
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from adre.analyzers.architecture import (
     analyze_project_architecture,
     count_severities,
 )
 from adre.core.baseline import (
-    compare_to_baseline,
     load_architecture_baseline,
     resolve_baseline_path,
     save_architecture_baseline,
 )
+from adre.core.git_intelligence import run_git
+from adre.core.pr_review import review_pull_request
+from adre.core.review import review_working_tree
 from adre.core.decision_engine import generate_architecture_decisions
 from adre.core.evolution_intelligence import analyze_architecture_evolution
 from adre.core.explainer import attach_explanation_context_to_decisions, generate_architecture_explanation
@@ -48,6 +52,109 @@ from adre.graph.dependencies import build_dependency_graph
 from adre.reports.architecture import build_architecture_report
 
 app = FastAPI()
+
+# --- Local-only security -----------------------------------------------------
+#
+# The web UI runs on the user's machine and can save files, clone
+# repositories and launch the editor. Three layers keep other websites from
+# driving it through the user's browser:
+#   1. Host check: only localhost names are served, which defeats DNS
+#      rebinding (a malicious domain re-pointed at 127.0.0.1).
+#   2. Fetch metadata: requests a browser marks as cross-site are refused.
+#   3. Every state-changing action is a POST that must carry a per-process
+#      token embedded only in this app's own pages.
+
+SESSION_TOKEN = secrets.token_urlsafe(32)
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+MAX_FORM_BYTES = 64 * 1024
+
+
+def allowed_hosts():
+    hosts = set(LOCAL_HOSTS)
+    for item in os.environ.get("ADRE_WEB_ALLOWED_HOSTS", "").split(","):
+        item = item.strip().lower()
+        if item:
+            hosts.add(item)
+    return hosts
+
+
+def _hostname(value):
+    value = (value or "").strip().lower()
+    if not value:
+        return ""
+    if value.startswith("["):  # [::1]:8000
+        return value[1:].split("]", 1)[0]
+    if value.count(":") == 1:
+        return value.split(":", 1)[0]
+    return value
+
+
+def request_is_allowed(method, headers):
+    """Return None if the request may proceed, otherwise a reason string."""
+    if _hostname(headers.get("host")) not in allowed_hosts():
+        return "Unexpected Host header. The ADRE web UI only answers on localhost."
+    site = (headers.get("sec-fetch-site") or "").lower()
+    if site and site not in {"same-origin", "none"}:
+        return "Cross-site requests to the ADRE web UI are not allowed."
+    if method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = headers.get("origin")
+        if origin and origin != "null" and _hostname(urlsplit(origin).netloc) not in allowed_hosts():
+            return "Cross-origin form submissions are not allowed."
+    return None
+
+
+@app.middleware("http")
+async def local_only_guard(request: Request, call_next):
+    reason = request_is_allowed(request.method, request.headers)
+    if reason:
+        return PlainTextResponse(reason, status_code=403)
+    return await call_next(request)
+
+
+async def read_form(request: Request):
+    """Parse a urlencoded POST body and verify the session token.
+
+    Returns (fields, error_response). Parsed without python-multipart so the
+    web extra needs no further dependencies.
+    """
+    body = await request.body()
+    if len(body) > MAX_FORM_BYTES:
+        return None, PlainTextResponse("Form too large.", status_code=413)
+    parsed = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+    fields = {key: values[-1] for key, values in parsed.items()}
+    token = fields.get("csrf_token") or request.headers.get("x-adre-token") or ""
+    if not hmac.compare_digest(token, SESSION_TOKEN):
+        return None, PlainTextResponse(
+            "Missing or invalid form token. Reload the page and try again.", status_code=403
+        )
+    return fields, None
+
+
+def csrf_input():
+    return '<input type="hidden" name="csrf_token" value="{0}">'.format(escape(SESSION_TOKEN, quote=True))
+
+
+def post_button(action, fields, label, button_class, form_class="contents", confirm=None):
+    """A button that submits a token-protected POST form (replaces GET links)."""
+    hidden = "".join(
+        '<input type="hidden" name="{0}" value="{1}">'.format(escape(str(name), quote=True), escape(str(value), quote=True))
+        for name, value in fields.items()
+        if value is not None
+    )
+    onsubmit = ' onsubmit="return confirm({0})"'.format(escape(json.dumps(confirm), quote=True)) if confirm else ""
+    return (
+        '<form method="post" action="{action}" class="{form_class}"{onsubmit}>{csrf}{hidden}'
+        '<button type="submit" class="{button_class}">{label}</button></form>'
+    ).format(
+        action=escape(action, quote=True),
+        form_class=escape(form_class, quote=True),
+        onsubmit=onsubmit,
+        csrf=csrf_input(),
+        hidden=hidden,
+        button_class=escape(button_class, quote=True),
+        label=label,
+    )
+
 
 
 SOURCE_ROOT = os.path.realpath(os.getcwd())
@@ -166,10 +273,11 @@ def open_result_page(title, message, file_path=None, line=None, vscode_available
         finder_label = "Open in Finder" if platform.system() == "Darwin" else "Reveal in File Manager"
         retry_vscode_html = ""
         if not vscode_available:
-            retry_vscode_html = (
-                f'<a href="/open?path={encoded_file}&line={safe_line}" '
-                'class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">'
-                "Retry VS Code</a>"
+            retry_vscode_html = post_button(
+                "/open",
+                {"path": file_path, "line": safe_line},
+                "Retry VS Code",
+                "glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200",
             )
         actions_html = f"""
         <div class="mt-5 flex flex-wrap gap-2">
@@ -181,12 +289,7 @@ def open_result_page(title, message, file_path=None, line=None, vscode_available
             >
                 Copy Path
             </button>
-            <a
-                href="/open-folder?path={encoded_file}"
-                class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200"
-            >
-                {escape(finder_label)}
-            </a>
+            {post_button("/open-folder", {"path": file_path}, escape(finder_label), "glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200")}
             {retry_vscode_html}
         </div>
         <div class="mt-4 glass rounded-xl px-4 py-3">
@@ -962,7 +1065,7 @@ def source_targets(project_path, issue, preview):
         )
     return {
         "absolute_path": absolute_path,
-        "open_url": f"/open?path={quote(absolute_path)}&line={line_start}",
+        "open_fields": {"path": absolute_path, "line": line_start},
         "remote_url": remote_url,
     }
 
@@ -1041,12 +1144,7 @@ def render_issue_cards(project_path, issues):
                         {f'<p class="mt-3 max-w-3xl text-sm leading-6 text-slate-400">Reason: {why}</p>' if why else ""}
                     </div>
                     <div class="flex shrink-0 flex-wrap gap-2">
-                        <a
-                            href="{escape(targets["open_url"], quote=True)}"
-                            class="glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold"
-                        >
-                            View Source
-                        </a>
+                        {post_button("/open", targets["open_fields"], "View Source", "glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold")}
                         <button
                             type="button"
                             class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200"
@@ -1237,8 +1335,9 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
                 {notes}
             </div>
             <div class="flex flex-wrap gap-2">
-                <a href="/save-baseline?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Save baseline</a>
+                {post_button("/save-baseline", {"path": unquote(encoded_path), "select": select_value or None}, "Save baseline", "glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200", confirm="Save the current architecture as the accepted baseline (.adre/baseline.json)?")}
                 <a href="/review?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review against baseline</a>
+                <a href="/review-branch?path={encoded_path}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review a branch</a>
             </div>
         </div>
         <div class="mt-5 grid gap-4 lg:grid-cols-3">
@@ -1290,7 +1389,6 @@ def issue_card_script():
     """
 
 
-@app.get("/open", response_class=HTMLResponse)
 def open_source(path: str, line: int = 1):
     absolute_path = safe_source_path(path)
     safe_line = max(1, int(line or 1))
@@ -1331,7 +1429,6 @@ def open_source(path: str, line: int = 1):
     )
 
 
-@app.get("/open-folder", response_class=HTMLResponse)
 def open_folder(path: str):
     absolute_path = safe_source_path(path)
     if not absolute_path:
@@ -1421,11 +1518,12 @@ def render_repository_list_items(repositories, selectable=False, show_pin=False)
         else:
             pin_action = ""
             if show_pin:
-                pin_action = f"""
-                <a href="/toggle-pin?path={encoded}" class="glass-btn rounded-xl px-3 py-2 text-xs text-slate-300">
-                    {"Unpin" if item.get("pinned") else "Pin"}
-                </a>
-                """
+                pin_action = post_button(
+                    "/toggle-pin",
+                    {"path": item.get("path", "")},
+                    "Unpin" if item.get("pinned") else "Pin",
+                    "glass-btn rounded-xl px-3 py-2 text-xs text-slate-300",
+                )
             items.append(
                 f"""
                 <div class="glass glass-card p-4">
@@ -1490,7 +1588,18 @@ def render_home_repository_cards(repositories, empty_message="No repositories ye
     for item in repositories:
         encoded_path = quote(item.get("path", ""))
         reanalyze_target = item.get("source_url") if item.get("source_type") == "github" and item.get("source_url") else item.get("path", "")
-        reanalyze_url = f"/load-repository?source_type={quote(item.get('source_type', 'local'))}&target={quote(reanalyze_target)}"
+        reanalyze_button = post_button(
+            "/load-repository",
+            {"source_type": item.get("source_type", "local"), "target": reanalyze_target},
+            "Reanalyze",
+            "glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200",
+        )
+        pin_button = post_button(
+            "/toggle-pin",
+            {"path": item.get("path", "")},
+            "Unpin" if item.get("pinned") else "Pin",
+            "glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-400",
+        )
         pin_label = "Unpin" if item.get("pinned") else "Pin"
         favorite_badge = '<span class="rounded-full border border-amber-300/20 px-2 py-1 text-xs text-amber-200/80">Favorite</span>' if favorite or item.get("pinned") else ""
         cards.append(
@@ -1508,8 +1617,8 @@ def render_home_repository_cards(repositories, empty_message="No repositories ye
                     </div>
                     <div class="flex shrink-0 flex-wrap gap-2 md:justify-end">
                         <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Open Dashboard</a>
-                        <a href="{escape(reanalyze_url, quote=True)}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Reanalyze</a>
-                        <a href="/toggle-pin?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-400">{escape(pin_label)}</a>
+                        {reanalyze_button}
+                        {pin_button}
                     </div>
                 </div>
             </article>
@@ -1819,7 +1928,6 @@ def browse_directories(path: str = ""):
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
-@app.get("/toggle-pin")
 def pin_repository(path: str):
     entry = toggle_repository_pin(resolve_repository_path(path))
     if not entry:
@@ -1827,7 +1935,6 @@ def pin_repository(path: str):
     return RedirectResponse(url=f"/dashboard?path={quote(entry['path'])}", status_code=303)
 
 
-@app.get("/load-repository", response_class=HTMLResponse)
 def load_repository(source_type: str, target: str):
     try:
         if source_type == "local":
@@ -1885,7 +1992,8 @@ def root():
                     <div class="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-500">Existing analysis engine</div>
                 </div>
 
-                <form id="repository-form" action="/load-repository" method="get" class="mt-6 space-y-5">
+                <form id="repository-form" action="/load-repository" method="post" class="mt-6 space-y-5">
+                    {csrf_input()}
                     <input type="hidden" name="source_type" id="repository-source-type" value="local">
                     <input type="hidden" name="target" id="repository-target" value="">
 
@@ -2578,7 +2686,6 @@ def dashboard(path: str, select: str = ""):
     """
 
 
-@app.get("/save-baseline")
 def save_baseline(path: str, select: str = ""):
     project_path = resolve_repository_path(path)
     ensure_repository_context(project_path)
@@ -2593,92 +2700,179 @@ def save_baseline(path: str, select: str = ""):
     return RedirectResponse("/dashboard?path={0}{1}".format(encoded_path, extra), status_code=303)
 
 
-@app.get("/review", response_class=HTMLResponse)
-def review_against_baseline(path: str, select: str = ""):
-    project_path = resolve_repository_path(path)
-    repo_context = ensure_repository_context(project_path)
-    encoded_path = quote(project_path)
-    extra = "&select={0}".format(quote(select)) if select else ""
-    baseline_path = resolve_baseline_path(project_path)
-    if not os.path.isfile(baseline_path):
-        return HTMLResponse(
-            """
-            <!doctype html>
-            <html lang="en">
-            <head>
-                <meta charset="utf-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1">
-                <title>Architecture Review</title>
-                <script src="https://cdn.tailwindcss.com"></script>
-                {styles}
-            </head>
-            <body class="app-bg min-h-screen text-slate-100 antialiased">
-                {nav}
-                <main class="mx-auto max-w-3xl px-6 py-10">
-                    <h1 class="text-3xl font-semibold text-white">No baseline saved</h1>
-                    <p class="mt-4 text-sm leading-6 text-slate-400">
-                        Save an architecture baseline before reviewing this repository against it.
-                    </p>
-                    <div class="mt-6 flex flex-wrap gap-3">
-                        <a href="/save-baseline?path={encoded}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Save baseline</a>
-                        <a href="/dashboard?path={encoded}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
-                    </div>
-                </main>
-            </body>
-            </html>
-            """.format(
-                styles=liquid_glass_styles(),
-                nav=product_nav(encoded_path, repo_context),
-                encoded=encoded_path,
-                extra=extra,
-            ),
-            status_code=404,
-        )
-
-    try:
-        baseline = load_architecture_baseline(baseline_path)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        return HTMLResponse("Could not load baseline: {0}".format(escape(str(exc))), status_code=400)
-
-    selected_paths = parse_select_query(select)
-    analysis = analyze_project_architecture(project_path, selected_paths=selected_paths)
-    comparison = compare_to_baseline(baseline, analysis)
-    drift = comparison.get("drift") or []
-    issue_cards_html = render_issue_cards(project_path, drift)
-    architecture_html = render_architecture_panel(analysis.get("architecture"), encoded_path, select_value=select)
-    if drift:
-        verdict = "{0} architectural drift finding(s) versus the saved baseline.".format(len(drift))
-    else:
-        verdict = "No architectural drift versus the saved baseline."
+def page_shell(title, encoded_path, repo_context, body, width="max-w-6xl"):
     return f"""
     <!doctype html>
     <html lang="en">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Architecture Review</title>
+        <title>{escape(title)}</title>
         <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context)}
-        <main class="mx-auto max-w-6xl px-6 py-10">
+        <main class="mx-auto {width} px-6 py-10">
+            {body}
+        </main>
+        {issue_card_script()}
+    </body>
+    </html>
+    """
+
+
+def status_badge(label, tone):
+    tones = {
+        "pass": "border-emerald-300/30 bg-emerald-950/30 text-emerald-200",
+        "fail": "border-rose-300/30 bg-rose-950/30 text-rose-200",
+        "warn": "border-amber-300/30 bg-amber-950/30 text-amber-200",
+    }
+    return '<span class="rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide {0}">{1}</span>'.format(
+        tones.get(tone, tones["warn"]), escape(label)
+    )
+
+
+def render_review_extras(comparison, notes=None):
+    """Declared rules, accepted exceptions and stale entries: the same
+    information `adre review` and the GitHub check show."""
+    comparison = comparison or {}
+    sections = []
+    rule_lines = []
+    if comparison.get("declared_rules"):
+        rule_lines.append("Declared architecture from <code>.adre/architecture.json</code> is applied.")
+    if comparison.get("rules_only"):
+        rule_lines.append("No saved baseline: checking every current dependency against the declared rules only.")
+    for note in notes or []:
+        rule_lines.append(escape(note))
+    if rule_lines:
+        sections.append(
+            '<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{0}</div>'.format("<br>".join(rule_lines))
+        )
+    accepted = comparison.get("accepted_drift") or []
+    if accepted:
+        rows = "".join(
+            '<li class="glass rounded-xl px-4 py-3"><div class="font-mono text-xs text-slate-200">{changed}</div>'
+            '<div class="mt-1 text-xs text-slate-400">{kind} · accepted: {reason}</div></li>'.format(
+                changed=escape(item.get("changed") or item.get("file") or ""),
+                kind=escape(item.get("issue_type") or "drift"),
+                reason=escape((item.get("accepted_by") or {}).get("reason") or ""),
+            )
+            for item in accepted
+        )
+        sections.append(
+            '<section class="glass glass-card p-5"><div class="text-sm font-medium text-slate-400">'
+            'Accepted exceptions ({0})</div><p class="mt-2 text-xs text-slate-500">Matched by entries in '
+            '<code>.adre/accepted.json</code>; they do not fail the review.</p><ul class="mt-4 space-y-2">{1}</ul></section>'.format(len(accepted), rows)
+        )
+    stale = comparison.get("stale_accepted") or []
+    if stale:
+        rows = "".join(
+            '<li class="glass rounded-xl px-4 py-3"><div class="font-mono text-xs text-slate-200">entry {index}: {source} → {target}</div>'
+            '<div class="mt-1 text-xs text-slate-400">{reason}</div></li>'.format(
+                index=escape(str(rule.get("index"))),
+                source=escape(rule.get("from") or ""),
+                target=escape(rule.get("to") or ""),
+                reason=escape(rule.get("reason") or ""),
+            )
+            for rule in stale
+        )
+        consequence = "They fail the review because <code>fail_on_stale</code> is on." if comparison.get("fail_on_stale") else "Remove them so they cannot hide a future regression."
+        sections.append(
+            '<section class="glass glass-card p-5"><div class="text-sm font-medium text-amber-200">'
+            'Stale accepted exceptions ({0})</div><p class="mt-2 text-xs text-slate-400">These entries no longer match any dependency. {1}</p>'
+            '<ul class="mt-4 space-y-2">{2}</ul></section>'.format(len(stale), consequence, rows)
+        )
+    return "\n".join(sections)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_against_baseline(path: str, select: str = ""):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+    extra = "&select={0}".format(quote(select)) if select else ""
+    save_button = post_button(
+        "/save-baseline",
+        {"path": project_path, "select": select or None},
+        "Save baseline",
+        "glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200",
+        confirm="Save the current architecture as the accepted baseline (.adre/baseline.json)?",
+    )
+    result = review_working_tree(project_path, selected_paths=parse_select_query(select))
+
+    if result["status"] == "no_baseline":
+        body = f"""
+            <h1 class="text-3xl font-semibold text-white">No baseline saved</h1>
+            <p class="mt-4 text-sm leading-6 text-slate-400">
+                Save an architecture baseline before reviewing this repository against it,
+                or declare the intended architecture in <code>.adre/architecture.json</code>.
+            </p>
+            <div class="mt-6 flex flex-wrap gap-3">
+                {save_button}
+                <a href="/dashboard?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
+            </div>
+        """
+        return HTMLResponse(page_shell("Architecture Review", encoded_path, repo_context, body, width="max-w-3xl"), status_code=404)
+    if result["status"] != "ok":
+        body = f"""
+            <h1 class="text-3xl font-semibold text-white">Review could not run</h1>
+            <p class="mt-4 text-sm leading-6 text-rose-200">{escape(result["error"])}</p>
+            <div class="mt-6 flex flex-wrap gap-3">
+                <a href="/dashboard?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
+            </div>
+        """
+        return HTMLResponse(page_shell("Architecture Review", encoded_path, repo_context, body, width="max-w-3xl"), status_code=400)
+
+    comparison = result["comparison"]
+    analysis = result["analysis"]
+    drift = comparison.get("drift") or []
+    stale_fails = bool(comparison.get("stale_accepted")) and comparison.get("fail_on_stale")
+    if drift:
+        verdict = "{0} architectural drift finding(s) versus the saved baseline.".format(len(drift))
+        badge = status_badge("Drift", "fail")
+    elif stale_fails:
+        verdict = "No drift, but stale accepted exceptions fail the review."
+        badge = status_badge("Stale exceptions", "warn")
+    else:
+        verdict = "No architectural drift versus the saved baseline."
+        badge = status_badge("Pass", "pass")
+    issue_cards_html = render_issue_cards(project_path, drift)
+    architecture_html = render_architecture_panel(
+        analysis.get("architecture"),
+        encoded_path,
+        select_value=select,
+        baseline_saved=not comparison.get("rules_only"),
+        saved_summary=comparison.get("baseline_summary_path") or "",
+    )
+    summary_line = comparison.get("summary") or ""
+    summary_html = (
+        '<p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">{0}</p>'.format(escape(summary_line))
+        if summary_line and summary_line != verdict
+        else ""
+    )
+    body = f"""
             <header class="mb-8">
                 <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
-                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Review</h1>
+                <div class="flex flex-wrap items-center gap-3">
+                    <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Review</h1>
+                    {badge}
+                </div>
                 <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
                 <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">{escape(verdict)}</p>
-                <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">{escape(comparison.get("summary") or "")}</p>
+                {summary_html}
                 <p class="mt-2 text-xs text-slate-500">
                     What architecture exists: {escape(comparison.get("baseline_summary_path") or "insufficient structure")}
                     · What the current tree looks like: {escape(comparison.get("current_summary_path") or "insufficient structure")}
                 </p>
                 <p class="mt-2 text-xs text-slate-500">
-                    This review uses the accepted ArchitectureBaseline. It does not enforce MVC, Clean Architecture, or any other preferred style.
+                    Same result as <code>adre review</code>: the accepted ArchitectureBaseline, declared rules and accepted exceptions.
+                    It does not enforce MVC, Clean Architecture, or any other preferred style.
                 </p>
                 <div class="mt-5 flex flex-wrap gap-3">
                     <a href="/dashboard?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
-                    <a href="/save-baseline?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Update baseline</a>
+                    <a href="/review-branch?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Review a branch</a>
+                    {save_button.replace(">Save baseline<", ">Update baseline<")}
                 </div>
             </header>
             {architecture_html}
@@ -2688,11 +2882,97 @@ def review_against_baseline(path: str, select: str = ""):
                     {issue_cards_html}
                 </div>
             </section>
-        </main>
-        {issue_card_script()}
-    </body>
-    </html>
+            <div class="mt-6 space-y-6">{render_review_extras(comparison)}</div>
     """
+    return page_shell("Architecture Review", encoded_path, repo_context, body)
+
+
+def suggested_base_ref(project_path):
+    """origin's default branch if known, else main or master."""
+    try:
+        head = run_git(project_path, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"])
+        if head:
+            return head
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    for candidate in ("origin/main", "main", "origin/master", "master"):
+        try:
+            run_git(project_path, ["rev-parse", "--verify", "--quiet", candidate + "^{commit}"])
+            return candidate
+        except (OSError, subprocess.CalledProcessError):
+            continue
+    return "main"
+
+
+@app.get("/review-branch", response_class=HTMLResponse)
+def review_branch(path: str, base: str = ""):
+    """The pull-request review the GitHub Action runs, for the checked-out branch."""
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+    base = (base or "").strip()
+    suggested = base or suggested_base_ref(project_path)
+    form = f"""
+            <form action="/review-branch" method="get" class="mt-5 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="path" value="{escape(project_path, quote=True)}">
+                <label class="text-sm text-slate-300">
+                    <span class="block text-xs uppercase tracking-wide text-slate-500">Base branch or commit</span>
+                    <input name="base" value="{escape(suggested, quote=True)}" class="glass mt-1 rounded-xl px-4 py-3 font-mono text-sm text-slate-100" />
+                </label>
+                <button type="submit" class="glass-btn source-btn rounded-xl px-5 py-3 text-sm font-semibold">Review current branch</button>
+            </form>
+    """
+    header = f"""
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Review a branch</h1>
+                <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">
+                    Compares the checked-out branch (HEAD) with a base branch, exactly like the pull-request check:
+                    only drift that this branch adds is reported, renamed files are matched, and the baseline and
+                    declared rules come from the base commit.
+                </p>
+                {form}
+            </header>
+    """
+    if not base:
+        return page_shell("Review a branch", encoded_path, repo_context, header, width="max-w-5xl")
+
+    result = review_pull_request(project_path, base, "HEAD")
+    status = result.get("status") or "ERROR"
+    tone = {"PASS": "pass", "DRIFT": "fail"}.get(status, "warn")
+    drift = result.get("drift") or []
+    notes = []
+    if result.get("comparison_mode") == "baseline_snapshot":
+        notes.append("The base tree could not be analyzed, so the saved baseline's edges were used: {0}".format(result.get("base_analysis_error") or ""))
+    if result.get("renamed_files"):
+        notes.append("{0} renamed file(s) were matched to their old paths.".format(len(result["renamed_files"])))
+    if result.get("working_tree_dirty"):
+        notes.append("The working tree has uncommitted changes; they are included in this review.")
+    if result.get("declared_file_changed"):
+        notes.append("This branch changes .adre/architecture.json; declared rules come from the base, so the change applies after merge.")
+    if result.get("accepted_file_changed"):
+        notes.append("This branch changes .adre/accepted.json; check the accepted exceptions below.")
+    details = "Base {0} · HEAD {1} · {2} changed file(s)".format(
+        (result.get("base_sha") or base)[:12], (result.get("head_sha") or "HEAD")[:12], len(result.get("changed_files") or [])
+    )
+    body = header + f"""
+            <section class="glass glass-card mb-6 p-5">
+                <div class="flex flex-wrap items-center gap-3">
+                    {status_badge(status.replace("_", " "), tone)}
+                    <span class="text-sm text-slate-300">{escape(result.get("summary") or "")}</span>
+                </div>
+                <p class="mt-3 font-mono text-xs text-slate-500">{escape(details)}</p>
+            </section>
+            <section class="glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">New drift on this branch</div>
+                <div class="mt-5 space-y-4">
+                    {render_issue_cards(project_path, drift) if drift else '<div class="text-sm text-slate-500">No new drift.</div>'}
+                </div>
+            </section>
+            <div class="mt-6 space-y-6">{render_review_extras(result, notes)}</div>
+    """
+    return page_shell("Review a branch", encoded_path, repo_context, body, width="max-w-5xl")
 
 
 @app.get("/evolution", response_class=HTMLResponse)
@@ -3402,3 +3682,50 @@ def graph(path: str, select: str = ""):
     </body>
     </html>
     """
+
+
+def _form_int(value, default=1):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+@app.post("/open", response_class=HTMLResponse)
+async def open_source_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return open_source(fields.get("path", ""), _form_int(fields.get("line")))
+
+
+@app.post("/open-folder", response_class=HTMLResponse)
+async def open_folder_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return open_folder(fields.get("path", ""))
+
+
+@app.post("/toggle-pin")
+async def pin_repository_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return pin_repository(fields.get("path", ""))
+
+
+@app.post("/load-repository", response_class=HTMLResponse)
+async def load_repository_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return load_repository(fields.get("source_type", ""), fields.get("target", ""))
+
+
+@app.post("/save-baseline")
+async def save_baseline_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return save_baseline(fields.get("path", ""), fields.get("select", ""))

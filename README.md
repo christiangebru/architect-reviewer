@@ -100,6 +100,10 @@ Start the local web UI (needs the `web` extra; binds to 127.0.0.1 by default):
 adre web --port 8000
 ```
 
+The web UI gives the same answers as the CLI: **Review against baseline** runs exactly what `adre review` runs (baseline, declared rules, accepted and stale exceptions), and **Review a branch** runs the same pull-request review as the GitHub Action for the checked-out branch against a base you choose.
+
+It only answers on localhost. Requests with another `Host` header or that the browser marks as cross-site are refused, and every action that changes something (saving a baseline, cloning or registering a repository, pinning, opening your editor) is a POST carrying a per-process token, so other websites cannot trigger them. Binding to another interface with `--host` prints a warning.
+
 Review a pull request (current checkout is HEAD):
 
 ```

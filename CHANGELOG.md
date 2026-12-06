@@ -23,5 +23,10 @@ First public release.
 - `--format json` and `--sarif PATH` output for other CI systems and GitHub code scanning.
 - Installable package `adre-cli` with the `adre` command; the CLI has no dependencies. Optional local web UI with `pip install "adre-cli[web]"` and `adre web`.
 
+### Web UI
+- Review results match `adre review` (shared `adre.core.review`): declared rules, accepted exceptions and stale entries are shown.
+- New **Review a branch** page runs the pull-request review for the checked-out branch.
+- Local-only guard (Host check, fetch-metadata check) and token-protected POST forms for every state-changing action.
+
 ### Changed before release
 - Config directory renamed from `.architect/` to `.adre/`, and the command from `architect` to `adre`.
