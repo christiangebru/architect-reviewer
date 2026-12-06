@@ -1,6 +1,7 @@
 """Simpler setup: reviews without a saved baseline, `adre init`, `adre ui`
 helpers, and the no-argument help."""
 import io
+import json
 import os
 import shutil
 import socket
@@ -186,3 +187,56 @@ class HelpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryListTests(unittest.TestCase):
+    def setUp(self):
+        import adre.core.repositories as repositories
+
+        self.repositories = repositories
+        self.state = tempfile.mkdtemp(prefix="adre-state-")
+        self.addCleanup(shutil.rmtree, self.state, True)
+        self.registry = os.path.join(self.state, "adre", "repositories.json")
+        self.legacy = os.path.join(self.state, ".adre_repositories.json")
+        for name, value in (("REGISTRY_FILE", self.registry), ("DEFAULT_REGISTRY_FILE", self.registry),
+                            ("LEGACY_REGISTRY_FILE", self.legacy),
+                            ("TEMP_REPOSITORY_ROOT", os.path.join(self.state, "adre", "clones"))):
+            patch = mock.patch.object(repositories, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_state_folder_is_per_user(self):
+        with mock.patch.dict(os.environ, {"ADRE_HOME": "~/adre-test-home", "XDG_CONFIG_HOME": ""}):
+            self.assertEqual(self.repositories.adre_state_dir(), os.path.realpath(os.path.expanduser("~/adre-test-home")))
+        with mock.patch.dict(os.environ, {"ADRE_HOME": "", "XDG_CONFIG_HOME": self.state}):
+            self.assertEqual(self.repositories.adre_state_dir(), os.path.realpath(os.path.join(self.state, "adre")))
+
+    def test_missing_folders_are_hidden_and_old_list_is_imported(self):
+        kept = tempfile.mkdtemp(prefix="adre-kept-")
+        self.addCleanup(shutil.rmtree, kept, True)
+        with open(self.legacy, "w", encoding="utf-8") as handle:
+            json.dump({"repositories": [
+                {"name": "kept", "path": kept, "source_type": "local"},
+                {"name": "gone", "path": os.path.join(self.state, "deleted"), "source_type": "local"},
+            ]}, handle)
+        names = [item["name"] for item in self.repositories.load_repository_registry()["repositories"]]
+        self.assertEqual(names, ["kept"])
+
+        self.repositories.upsert_repository("other", "local", kept)
+        self.assertTrue(os.path.isfile(self.registry))
+        shutil.rmtree(kept)
+        self.assertEqual(self.repositories.get_recent_repositories(), [])
+
+
+class FaviconTests(unittest.TestCase):
+    def test_favicon_is_served(self):
+        try:
+            import adre.web as web
+        except ImportError:
+            self.skipTest("web UI dependencies are not installed")
+        from tests.test_web import request
+
+        status, headers, body = request(web.app, "GET", "/favicon.ico")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "image/svg+xml")
+        self.assertIn("<svg", body)

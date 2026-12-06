@@ -13,6 +13,7 @@ The package version (`adre --version`) is separate from the analyzer version sho
 - **The web UI is part of the default install**: `pip install adre-cli`. `adre-cli[web]` still works.
 - `adre` with no command prints a short getting-started list; `analyze`, `baseline`, `review` and `report` default to the current folder.
 - The dashboard checklist follows the new flow: review, review a branch, add the GitHub check, optionally pin a baseline.
+- The web UI's project list is stored per user (`~/.config/adre/`, or `ADRE_HOME`) instead of in the folder `adre web` was started from, projects whose folder no longer exists are hidden, and the old list is imported once. The UI serves a favicon and the server no longer prints a log line per request.
 
 ## [0.2.0] - 2026-12-06
 

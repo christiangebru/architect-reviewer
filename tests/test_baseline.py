@@ -273,9 +273,11 @@ class FastAPIBaselineTests(unittest.TestCase):
 
         state = tempfile.mkdtemp(prefix="adre-web-state-")
         self.addCleanup(shutil.rmtree, state, True)
-        patch = mock.patch.object(repositories, "REGISTRY_FILE", os.path.join(state, "registry.json"))
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name, value in (("REGISTRY_FILE", os.path.join(state, "registry.json")),
+                            ("TEMP_REPOSITORY_ROOT", os.path.join(state, "clones"))):
+            patch = mock.patch.object(repositories, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_dashboard_renders_architecture_panel(self):
         from adre.web import dashboard

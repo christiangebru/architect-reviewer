@@ -10,7 +10,7 @@ from html import escape
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from adre.analyzers.architecture import (
     analyze_project_architecture,
@@ -1997,6 +1997,21 @@ def load_repository(source_type: str, target: str):
         return repository_error_page("Repository could not be loaded", str(exc), target)
 
     return RedirectResponse(url=f"/dashboard?path={quote(entry['path'])}", status_code=303)
+
+
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="14" fill="#0f172a"/>'
+    '<rect x="14" y="14" width="36" height="9" rx="3" fill="#7dd3fc"/>'
+    '<rect x="14" y="28" width="36" height="9" rx="3" fill="#a5b4fc"/>'
+    '<rect x="14" y="42" width="36" height="9" rx="3" fill="#c4b5fd"/>'
+    '</svg>'
+)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(FAVICON_SVG, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/", response_class=HTMLResponse)
