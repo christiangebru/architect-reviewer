@@ -4,7 +4,9 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-06
+
+Trust and adoption: large repositories are never reviewed partially without saying so, teams choose which severities fail the check, pull requests get one plain-language comment, and the web UI covers the whole workflow.
 
 ### PR comment
 - The action keeps one comment on the pull request, updated in place on every push (found by a hidden marker). Each finding gets a plain-language explanation (what happened, why it matters, how to fix it) and a ready-to-paste `.adre/accepted.json` entry; warnings, accepted and stale exceptions are folded into collapsible sections. Clean PRs get no comment; fixed PRs see it flip to passed.
