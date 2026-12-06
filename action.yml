@@ -1,0 +1,90 @@
+name: ADRE Architecture Drift Review
+description: >-
+  Fail a pull request that introduces architectural drift (layer skips,
+  reversed dependencies, repository bypasses, new import cycles) relative to
+  the architecture baseline committed on the base branch.
+author: ADRE
+branding:
+  icon: layers
+  color: blue
+
+inputs:
+  path:
+    description: Project directory inside the repository to analyze.
+    required: false
+    default: "."
+  base:
+    description: Base commit or ref. Defaults to the pull request base SHA.
+    required: false
+    default: ""
+  head:
+    description: Head commit or ref that is checked out. Defaults to github.sha.
+    required: false
+    default: ""
+  baseline:
+    description: Baseline JSON path. Defaults to .adre/baseline.json at the base commit.
+    required: false
+    default: ""
+  sarif-file:
+    description: If set, also write findings as SARIF 2.1.0 to this path (for github/codeql-action/upload-sarif).
+    required: false
+    default: ""
+  python-version:
+    description: Python version used to run ADRE (3.9 or newer).
+    required: false
+    default: "3.12"
+  setup-python:
+    description: Set to "false" to use the Python already on the runner.
+    required: false
+    default: "true"
+
+outputs:
+  status:
+    description: PASS, DRIFT, BASELINE_REQUIRED, BASELINE_INVALID or ERROR.
+    value: ${{ steps.review.outputs.status }}
+  drift-count:
+    description: Number of new drift findings.
+    value: ${{ steps.review.outputs.drift-count }}
+  accepted-count:
+    description: Number of findings accepted by .adre/accepted.json.
+    value: ${{ steps.review.outputs.accepted-count }}
+  sarif-file:
+    description: Path of the SARIF file, when requested.
+    value: ${{ steps.review.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.setup-python == 'true'
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Review pull request against architecture baseline
+      id: review
+      shell: bash
+      env:
+        ADRE_PATH: ${{ inputs.path }}
+        ADRE_BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        ADRE_HEAD: ${{ inputs.head || github.sha }}
+        ADRE_BASELINE: ${{ inputs.baseline }}
+        ADRE_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        if [ -z "$ADRE_BASE" ]; then
+          echo "::error title=ADRE::No base commit. Run on pull_request events or set the 'base' input."
+          exit 1
+        fi
+        if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+          echo "::warning title=ADRE::Shallow clone detected; fetching full history so the base commit and merge base exist. Set fetch-depth: 0 on actions/checkout to avoid this step."
+          git fetch --no-tags --unshallow origin || git fetch --no-tags origin "$ADRE_BASE" || true
+        fi
+        args=(pr-review "$ADRE_BASE" "$ADRE_HEAD" --path "$ADRE_PATH")
+        if [ -n "$ADRE_BASELINE" ]; then args+=(--against "$ADRE_BASELINE"); fi
+        if [ -n "$ADRE_SARIF" ]; then args+=(--sarif "$ADRE_SARIF"); fi
+        py="$(command -v python3 || command -v python)"
+        if [ -z "$py" ]; then
+          echo "::error title=ADRE::Python 3.9+ is required on the runner."
+          exit 1
+        fi
+        "$py" "$GITHUB_ACTION_PATH/bin/adre" "${args[@]}"

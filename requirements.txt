@@ -1,0 +1,2 @@
+# Development install: ADRE plus the optional web UI dependencies.
+-e .[web]

@@ -1,0 +1,432 @@
+{
+  "analyzer_version": "0.2.0",
+  "architecture_type": "layered",
+  "boundaries": [
+    {
+      "established": true,
+      "from": "controllers",
+      "to": "services"
+    },
+    {
+      "established": true,
+      "from": "services",
+      "to": "repositories"
+    }
+  ],
+  "classification": "inferred",
+  "confidence": 0.86,
+  "created_at": "2026-08-14T22:48:41+00:00",
+  "cycles": [],
+  "dependencies": [
+    {
+      "classification": "proven",
+      "source": "controllers/admin_controller.py",
+      "target": "repositories/user_repository.py"
+    },
+    {
+      "classification": "proven",
+      "source": "controllers/user_controller.py",
+      "target": "services/user_service.py"
+    },
+    {
+      "classification": "proven",
+      "source": "services/user_service.py",
+      "target": "repositories/user_repository.py"
+    }
+  ],
+  "directions": [
+    {
+      "classification": "proven",
+      "confidence": 0.8,
+      "count": 1,
+      "established": false,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "controllers/admin_controller.py -> repositories/user_repository.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.5,
+      "source": "controllers",
+      "source_role": "presentation",
+      "target": "repositories",
+      "target_role": "data"
+    },
+    {
+      "classification": "proven",
+      "confidence": 0.8,
+      "count": 1,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "controllers/user_controller.py -> services/user_service.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 0.5,
+      "source": "controllers",
+      "source_role": "presentation",
+      "target": "services",
+      "target_role": "application"
+    },
+    {
+      "classification": "proven",
+      "confidence": 0.99,
+      "count": 1,
+      "established": true,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "services/user_service.py -> repositories/user_repository.py",
+          "signal": "resolved_import"
+        }
+      ],
+      "share": 1.0,
+      "source": "services",
+      "source_role": "application",
+      "target": "repositories",
+      "target_role": "data"
+    }
+  ],
+  "enough_structure": true,
+  "files": [
+    {
+      "cluster": "controllers",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "repositories/user_repository.py"
+      ],
+      "hash": "a59793541dbda647cb802ef6591115254254f8b4b9ea7086fb5b2286af77758e",
+      "language": "python",
+      "path": "controllers/admin_controller.py",
+      "role": "presentation",
+      "symbols": [
+        "admin_users"
+      ]
+    },
+    {
+      "cluster": "controllers",
+      "depended_on_by_count": 0,
+      "depends_on": [],
+      "hash": "dee62968793f7dce2d40f98f5b2af225eefee73f2126eb272ea20cad427d424a",
+      "language": "python",
+      "path": "controllers/order_controller.py",
+      "role": "presentation",
+      "symbols": [
+        "list_orders"
+      ]
+    },
+    {
+      "cluster": "controllers",
+      "depended_on_by_count": 0,
+      "depends_on": [
+        "services/user_service.py"
+      ],
+      "hash": "b9b433aabb5dbf849d4fcf4c3fa7a65347df674eebbc960cc3e9a29c376d2d2c",
+      "language": "python",
+      "path": "controllers/user_controller.py",
+      "role": "presentation",
+      "symbols": [
+        "get_user_http"
+      ]
+    },
+    {
+      "cluster": "repositories",
+      "depended_on_by_count": 2,
+      "depends_on": [],
+      "hash": "a886c344bb115c8ab982518c47e7592f5f2737bdaf75b5dfa27a377c345995b0",
+      "language": "python",
+      "path": "repositories/user_repository.py",
+      "role": "data",
+      "symbols": [
+        "UserRepository"
+      ]
+    },
+    {
+      "cluster": "services",
+      "depended_on_by_count": 1,
+      "depends_on": [
+        "repositories/user_repository.py"
+      ],
+      "hash": "048de81ed92c314b7c9bcee20a95f7da851e63bf66eb18af47eb3750d49b18c8",
+      "language": "python",
+      "path": "services/user_service.py",
+      "role": "application",
+      "symbols": [
+        "get_user"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "classification": "inferred",
+      "confidence": 0.9,
+      "evidence": [
+        {
+          "classification": "inferred",
+          "detail": "3 file(s) live under a controllers/ directory, which is commonly used as a presentation boundary.",
+          "signal": "directory_name"
+        },
+        {
+          "classification": "inferred",
+          "detail": "3 file name(s) in controllers/ use a role suffix such as Controller, Service, or Repository.",
+          "signal": "filename_suffix"
+        },
+        {
+          "classification": "proven",
+          "detail": "1 file(s) in controllers/ import a database driver or ORM.",
+          "signal": "persistence_import"
+        },
+        {
+          "classification": "proven",
+          "detail": "1 resolved import(s) leave controllers/ toward repositories/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 3,
+      "files": [
+        "controllers/admin_controller.py",
+        "controllers/order_controller.py",
+        "controllers/user_controller.py"
+      ],
+      "name": "controllers",
+      "role": "presentation"
+    },
+    {
+      "classification": "inferred",
+      "confidence": 0.9,
+      "evidence": [
+        {
+          "classification": "inferred",
+          "detail": "1 file(s) live under a repositories/ directory, which is commonly used as a data boundary.",
+          "signal": "directory_name"
+        },
+        {
+          "classification": "inferred",
+          "detail": "1 file name(s) in repositories/ use a role suffix such as Controller, Service, or Repository.",
+          "signal": "filename_suffix"
+        },
+        {
+          "classification": "inferred",
+          "detail": "1 class/function name(s) in repositories/ match a known architectural suffix.",
+          "signal": "symbol_name"
+        },
+        {
+          "classification": "proven",
+          "detail": "1 file(s) in repositories/ import a database driver or ORM.",
+          "signal": "persistence_import"
+        }
+      ],
+      "file_count": 1,
+      "files": [
+        "repositories/user_repository.py"
+      ],
+      "name": "repositories",
+      "role": "data"
+    },
+    {
+      "classification": "inferred",
+      "confidence": 0.78,
+      "evidence": [
+        {
+          "classification": "inferred",
+          "detail": "1 file(s) live under a services/ directory, which is commonly used as a application boundary.",
+          "signal": "directory_name"
+        },
+        {
+          "classification": "inferred",
+          "detail": "1 file name(s) in services/ use a role suffix such as Controller, Service, or Repository.",
+          "signal": "filename_suffix"
+        },
+        {
+          "classification": "proven",
+          "detail": "1 resolved import(s) leave services/ toward repositories/.",
+          "signal": "dependency_direction"
+        }
+      ],
+      "file_count": 1,
+      "files": [
+        "services/user_service.py"
+      ],
+      "name": "services",
+      "role": "application"
+    }
+  ],
+  "notes": [],
+  "patterns": [
+    {
+      "affected_files": [
+        "controllers/admin_controller.py",
+        "controllers/order_controller.py",
+        "controllers/user_controller.py",
+        "services/user_service.py"
+      ],
+      "classification": "inferred",
+      "confidence": 0.78,
+      "evidence": [
+        {
+          "classification": "inferred",
+          "detail": "3 file(s) live under a controllers/ directory, which is commonly used as a presentation boundary.",
+          "signal": "directory_name"
+        },
+        {
+          "classification": "inferred",
+          "detail": "3 file name(s) in controllers/ use a role suffix such as Controller, Service, or Repository.",
+          "signal": "filename_suffix"
+        },
+        {
+          "classification": "inferred",
+          "detail": "1 file(s) live under a services/ directory, which is commonly used as a application boundary.",
+          "signal": "directory_name"
+        },
+        {
+          "classification": "inferred",
+          "detail": "1 file name(s) in services/ use a role suffix such as Controller, Service, or Repository.",
+          "signal": "filename_suffix"
+        },
+        {
+          "classification": "proven",
+          "detail": "controllers -> services is observed 1 time(s).",
+          "signal": "dependency_direction"
+        }
+      ],
+      "name": "service_layer",
+      "summary": "controllers -> services -> repositories"
+    },
+    {
+      "affected_files": [
+        "repositories/user_repository.py"
+      ],
+      "classification": "inferred",
+      "confidence": 0.86,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "2 module(s) depend on 1 data/persistence module(s).",
+          "signal": "inbound_dependency"
+        },
+        {
+          "classification": "proven",
+          "detail": "Database access is contained in: repositories/user_repository.py.",
+          "signal": "persistence_import"
+        },
+        {
+          "classification": "inferred",
+          "detail": "Data-layer directories: repositories.",
+          "signal": "directory_name"
+        }
+      ],
+      "name": "repository_pattern",
+      "summary": "repositories used as persistence boundary"
+    },
+    {
+      "affected_files": [],
+      "classification": "inferred",
+      "confidence": 0.84,
+      "evidence": [
+        {
+          "classification": "proven",
+          "detail": "controllers -> services -> repositories",
+          "signal": "observed_path"
+        }
+      ],
+      "name": "layered_dependency_direction",
+      "summary": "controllers -> services -> repositories"
+    }
+  ],
+  "persistence_access": [
+    {
+      "classification": "proven",
+      "file": "controllers/order_controller.py",
+      "line": 1,
+      "module": "sqlite3"
+    },
+    {
+      "classification": "proven",
+      "file": "repositories/user_repository.py",
+      "line": 1,
+      "module": "sqlite3"
+    }
+  ],
+  "project_root": "examples/layered_python",
+  "repository": "layered_python",
+  "saved_at": "2026-08-14T22:48:41+00:00",
+  "schema_version": 1,
+  "scope": {
+    "analyzed_file_count": 5,
+    "analyzed_files": [
+      "controllers/admin_controller.py",
+      "controllers/order_controller.py",
+      "controllers/user_controller.py",
+      "repositories/user_repository.py",
+      "services/user_service.py"
+    ],
+    "excluded_directories": [
+      ".architect",
+      ".architect_repositories",
+      ".git",
+      ".idea",
+      ".mypy_cache",
+      ".pytest_cache",
+      ".tox",
+      ".venv",
+      ".vscode",
+      "__pycache__",
+      "build",
+      "coverage",
+      "dist",
+      "node_modules",
+      "snapshots",
+      "venv"
+    ],
+    "expand_related": true,
+    "expanded_files": [],
+    "incremental": {
+      "added": 0,
+      "added_files": [],
+      "cache_reason": "ok",
+      "cache_used": true,
+      "changed": 0,
+      "changed_files": [],
+      "deleted": 0,
+      "deleted_files": [],
+      "discovered": 5,
+      "invalidated": 0,
+      "invalidated_files": [],
+      "parsed": 0,
+      "parsed_files": [],
+      "reused": 5,
+      "reused_files": [
+        "controllers/admin_controller.py",
+        "controllers/order_controller.py",
+        "controllers/user_controller.py",
+        "repositories/user_repository.py",
+        "services/user_service.py"
+      ]
+    },
+    "indexed_file_count": 5,
+    "languages": {
+      "python": 5
+    },
+    "missing_paths": [],
+    "parse_errors": 0,
+    "project_root": "examples/layered_python",
+    "selected_files": [],
+    "selected_paths": [],
+    "selection_mode": "repository",
+    "truncated": false,
+    "unsupported_files": 0
+  },
+  "skip_paths": [
+    {
+      "classification": "inferred",
+      "intermediate": "services",
+      "path": "controllers -> services -> repositories",
+      "source": "controllers",
+      "target": "repositories"
+    }
+  ],
+  "summary_path": "controllers -> services -> repositories"
+}

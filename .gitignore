@@ -3,3 +3,14 @@ __pycache__/
 *.pyc
 .DS_Store
 snapshots/
+.adre/*
+!.adre/baseline.json
+!.adre/accepted.json
+!.adre/architecture.json
+.test-scratch/
+.adre_repositories.json
+.adre_repositories/
+**/.adre/parse-cache.json
+build/
+dist/
+*.egg-info/

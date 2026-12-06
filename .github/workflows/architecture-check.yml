@@ -1,29 +1,23 @@
-name: Architecture Check
+name: ADRE
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
 
 jobs:
   architecture-check:
+    name: ADRE
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Run architecture PR check
-        run: |
-          set +e
-          python cli.py pr-check origin/main HEAD
-          status=$?
-          if [ "$status" -eq 2 ]; then
-            exit 2
-          fi
-          exit 0
+      # Dogfooding: run this repository's own action. Other repositories use
+      # `uses: christiangebru/architect-reviewer@v0.1.0` instead of `uses: ./`.
+      - name: Review pull request against architecture baseline
+        uses: ./

@@ -1,73 +1,318 @@
-# Architect Drift Reviewer
+# ADRE — Architecture Drift Review Engine
 
-A system that analyzes how software architecture changes over time, detects structural risks, and enforces architecture rules in pull requests.
+**Zero-config architecture guardrails for pull requests.** ADRE learns the architecture your repository already follows, then fails a pull request only when *that pull request* breaks it: a controller reaching past the service layer into a repository, a reversed dependency, direct database access outside the persistence layer, a new import cycle.
 
----
+- **No rules to write.** Layers and dependency directions are inferred from the code and saved as a reviewable baseline. If you do want rules, declare them in `.adre/architecture.json`, and they are enforced even where inference finds nothing.
+- **Only new drift.** The PR head is compared with its base commit, renames included, so existing debt and unrelated files never fail a PR.
+- **Deterministic and explained.** Every finding names the changed import, the established path it breaks, the evidence and a confidence. No LLM in the loop.
+- **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The CLI has no dependencies.
+- **Python, JavaScript/TypeScript, Java, Kotlin and Go.**
 
-## What it does
+### How it compares
 
-Architect Drift Reviewer analyzes a codebase and detects:
+| | Rules required | Gates PRs on new drift only | Indirect (chain) violations | Languages |
+|---|---|---|---|---|
+| **ADRE** | No (optional declared rules) | Yes, against the base commit | Yes, for declared layers | Python, JS/TS, Java, Kotlin, Go |
+| SonarQube architecture (2025+) | Yes, intended architecture | Through quality gates | Not documented | Java, C#, JS/TS, Python |
+| import-linter | Yes, contracts | No (whole-repo check, ignore list) | Yes | Python |
+| Tach | Yes, module config | No (whole-repo check) | Not documented | Python |
+| dependency-cruiser | Yes, rules | With a known-violations baseline | Via rules | JS/TS |
+| ArchUnit | Yes, tests in code | With frozen violation stores | Via rules | Java/JVM |
 
-- Dependency cycles
-- Layer violations (routes → services → models rules)
-- Hotspots (over-dependent files)
-- Architecture drift over time (Git history)
-- Risky pull requests before merge
-
----
-
-## Key Features
-
-### Static Analysis
-- Dependency graph generation
-- Cycle detection
-- Layer violation detection
-- Hotspot identification
-
-### Adaptive Architecture Detection
-- Automatically detects architecture style (e.g. layered backend)
-- Adjusts rules dynamically per project
-
-### Git Intelligence
-- Tracks architecture changes over time
-- Detects when and where degradation starts
-- Builds architecture history timeline
-
-### PR Enforcement
-- Analyzes pull requests before merge
-- Blocks risky architectural changes
-- CI/CD integration ready (GitHub Actions included)
+ADRE is the option for teams that want guardrails on day one without writing an architecture spec first, and that review many AI-assisted pull requests. See [ROADMAP.md](ROADMAP.md) for what is next.
 
 ---
 
-## CLI Usage
+## Core workflow
 
-bash ./architect analyze <project_path> ./architect report <project_path> ./architect compare <path1> <path2> ./architect git-drift <project_path> ./architect history <project_path> ./architect pr-check <base> <head> 
+```
+Repository
+    → parse and graph
+    → ArchitectureBaseline
+    → save accepted baseline
+    → review later changes / pull requests
+    → evidence-backed drift
+```
+
+If a repository establishes:
+
+`Controller → Service → Repository → Database`
+
+and a change introduces:
+
+`Controller → Database`
+
+the reviewer reports architectural drift with the changed edge, the established path, evidence, and confidence.
 
 ---
 
-## Example
+## Supported languages
 
-bash ./architect analyze examples/test_project 
+- Python (AST)
+- JavaScript / TypeScript (import analysis, including multi-line imports, `tsconfig.json` / `jsconfig.json` `baseUrl` and `paths` aliases, and ESM `./x.js` imports of `x.ts` sources)
+- Java and Kotlin (`package`/`import` analysis: fully qualified, static and wildcard imports, Kotlin aliases and top-level functions; JPA, Hibernate, JDBC, Spring Data and similar imports count as database access)
+- Go (import paths inside the module from the nearest `go.mod`; an import depends on every non-test file of that package; `database/sql`, GORM, pgx, sqlx and similar count as database access)
 
----
+Python `from package import module` resolves to the submodule file, including namespace packages without `__init__.py`.
 
-## Architecture Intelligence
-
-The system evolves analysis across 3 layers:
-
-- Phase 2: Adaptive architecture detection
-- Phase 3: Git-based architecture evolution tracking
-- Phase 4: Pull request enforcement engine
+Unsupported languages are counted and skipped. Repository source is never executed.
 
 ---
 
-## Goal
+## Install
 
-To prevent architecture degradation before it reaches production.
+```
+pip install adre-cli            # CLI only, no dependencies
+pip install "adre-cli[web]"     # plus the local web UI
+```
+
+Until the first PyPI release is published, install from GitHub instead: `pip install "git+https://github.com/christiangebru/architect-reviewer@v0.1.0"`.
+
+This installs the `adre` command (the package is `adre-cli` because `adre` is taken on PyPI). From a source checkout, `./bin/adre` runs the same CLI without installing anything.
+
+## CLI
+
+Analyze current code (does not save a baseline):
+
+```
+adre analyze ./my-repository
+adre analyze ./my-repository --select src/controllers
+```
+
+Save the accepted architecture:
+
+```
+adre baseline ./my-repository
+```
+
+This writes `.adre/baseline.json`. Commit that file on the default branch.
+
+Compare the current tree against a saved baseline:
+
+```
+adre review ./my-repository
+adre review ./my-repository --against .adre/baseline.json
+```
+
+Start the local web UI (needs the `web` extra; binds to 127.0.0.1 by default):
+
+```
+adre web --port 8000
+```
+
+Review a pull request (current checkout is HEAD):
+
+```
+adre pr-review <base-sha-or-branch> HEAD
+adre pr-check origin/main HEAD
+```
+
+Statuses:
+
+- `PASS` (exit 0) — no new drift versus the accepted baseline
+- `DRIFT` (exit 2) — new architectural drift in the PR
+- `BASELINE_REQUIRED` (exit 3) — no `.adre/baseline.json` on the base ref
+- `BASELINE_INVALID` (exit 1) — baseline could not be loaded
+- `ERROR` (exit 1) — git or analysis failure
+
+`pr-review` uses the baseline for the accepted architecture model (layers, directions, established paths), and analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
+
+- problems that already exist on the base branch are not blamed on the PR, even if they were merged after the baseline was saved
+- renamed or moved files (detected by `git diff -M`) do not count as new dependencies
+
+If the base tree cannot be analyzed, the review falls back to comparing against the saved baseline's own edges and says so in the output.
+
+---
+
+## GitHub Actions
+
+ADRE ships as a GitHub Action. Add it to any repository:
+
+```yaml
+name: Architecture
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the base commit and merge base must exist
+      - uses: christiangebru/architect-reviewer@v0.1.0  # or @v0 for the latest 0.x, or a commit SHA
+        with:
+          path: .                 # project directory inside the repository
+```
+
+The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `accepted-count` and `sarif-file`.
+
+| Input | Default | |
+|---|---|---|
+| `path` | `.` | Project directory to analyze |
+| `base` | PR base SHA | Base commit or ref |
+| `head` | `github.sha` | Checked-out commit |
+| `baseline` | base commit's `.adre/baseline.json` | Baseline file |
+| `sarif-file` | (none) | Also write SARIF 2.1.0 here |
+| `python-version` | `3.12` | Python used to run ADRE |
+| `setup-python` | `true` | `false` uses the runner's Python |
+
+To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
+
+```yaml
+      - uses: christiangebru/architect-reviewer@v0.1.0
+        id: adre
+        with:
+          sarif-file: adre.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && steps.adre.outputs.sarif-file != ''
+        with:
+          sarif_file: adre.sarif
+          category: adre
+```
+
+Commit a baseline on the default branch before relying on CI:
+
+```
+adre baseline .
+git add .adre/baseline.json
+git commit -m "Save architecture baseline"
+```
+
+`.adre/baseline.json` and `.adre/accepted.json` are meant to be committed. `.adre/parse-cache.json` stays local and is gitignored.
+
+`pr-review` analyzes the current checkout. In CI that is the pull request merge commit (`github.sha`). Locally, check out the PR head first.
+
+Machine-readable output for other CI systems:
+
+```
+adre pr-review origin/main HEAD --format json
+adre pr-review origin/main HEAD --sarif adre.sarif
+```
+
+---
+
+## What counts as drift
+
+Drift is a **new** relationship that contradicts the accepted ArchitectureBaseline.
+
+Typical drift:
+
+- a presentation module skipping an established service/repository path
+- a module reversing an established dependency direction
+- a new circular dependency: a file joining a group of files that import each other at load time, or two such groups merging
+- direct database access after a repository/persistence boundary was established
+
+Not drift:
+
+- problems that already exist in the saved baseline
+- documentation, config, or test-only changes
+- imports of standard library or third-party packages
+- utility/shared imports that are not established layer boundaries
+- a repository that never demonstrated a layered architecture in the first place
+
+---
+
+## Accepting an intentional crossing
+
+Record intentional exceptions in `.adre/accepted.json` instead of re-saving the whole baseline:
+
+```json
+{
+  "accepted": [
+    {
+      "from": "controllers/admin_controller.py",
+      "to": "repositories/*",
+      "type": "layer_skip",
+      "reason": "Admin bulk export reads repositories directly (ARCH-12)."
+    }
+  ]
+}
+```
+
+- `from` and `to` are glob patterns over project-relative paths (`*` also matches `/`). `to` defaults to `*`.
+- For `repository_bypass`, `to` matches the database module, e.g. `sqlite3`. For `cycle`, `from` must match every file that joined the cycle group and `to` matches any file in it.
+- `type` is optional: one of `layer_skip`, `layer_violation`, `unexpected_dependency`, `repository_bypass`, `cycle`, or a list.
+- `reason` is required.
+- Entries that no longer match any dependency, database import or cycle group are listed as **stale** in `review` and in the PR check. Add `"fail_on_stale": true` next to `"accepted"` to make stale entries fail the check, so old exceptions cannot quietly hide a future regression.
+
+`review` and `pr-review` read the file from the checked-out tree, so a pull request can accept its own crossing. That change is part of the PR diff, the check summary lists every accepted finding with its reason, and it calls out PRs that edit `accepted.json`. Protect `.adre/` with CODEOWNERS if exceptions need a specific reviewer. An invalid file fails the check rather than being ignored.
+
+## Declaring the intended architecture
+
+Inference needs repeated structure to work. To state the architecture you want, add `.adre/architecture.json`:
+
+```json
+{
+  "layers": [
+    {"name": "presentation", "paths": ["src/controllers/*", "src/routes/*"]},
+    {"name": "application", "paths": ["src/services/*"]},
+    {"name": "data", "paths": ["src/repositories/*"]}
+  ],
+  "strict": false,
+  "forbidden": [
+    {"from": "src/services/*", "to": "src/vendor_sdk/*", "reason": "Call vendors through the gateway."}
+  ]
+}
+```
+
+- Layers are listed top to bottom. A layer may import layers below it, never one above it, **directly or through a chain of other modules** (`indirect_violation`). With `"strict": true` a layer may only import the next layer down.
+- `forbidden` rules ban specific dependencies. Paths are glob patterns over project-relative paths; a file belongs to the first layer that matches it.
+- Declared rules work with or without a saved baseline. Without one, `review` checks every current dependency and `pr-review` checks what the PR adds.
+- `pr-review` reads the rules from the **base commit**, so a pull request cannot loosen the rules it is checked against; a PR that edits them gets a note that the change applies after merge. Exceptions for a single PR still go in `accepted.json`.
+- Declared findings replace inferred findings for the same import.
+
+---
+
+## Incremental analysis
+
+Unchanged files are reused from `.adre/parse-cache.json` by content hash. Changed and added files are reparsed. The accepted baseline and the parse cache are separate files. `analyze` never overwrites the accepted baseline.
+
+---
+
+## Limitations
+
+- Architecture is inferred from observed structure, not from preferred styles such as MVC or DDD.
+- Framework apps that use an ORM from routes/views are not assumed to have a repository boundary.
+- Generic folder names such as `core`, `lib`, `app`, and `src` are not treated as architecture layers by themselves.
+- Test, example, vendor, generated, migration, and docs directories are skipped so they do not distort the baseline.
+- Layer roles come from folder and file names. An ambiguous folder (`queries`, `commands`, `models`, `schemas`, `entities`, `handlers`, `interfaces`) inside a layer folder with a different role takes that outer role: `app/db/queries/` is data, `app/api/schemas/` is presentation. On its own, `queries/` is still application.
+- Database access means importing a driver or ORM package. Relative imports and imports that resolve to a project file (a local `pg.py`) are not database access.
+- GitHub annotations include a line number only when the parser recorded one. Missing lines are not invented.
+- Incremental reuse is parse-level; the graph and findings are still rebuilt from the mixed index.
+- C#, Ruby, PHP, Rust and Swift are not parsed yet. Java same-package references need no import, so they are not visible. Go `replace` directives are not followed.
+- Indirect violations are checked for declared layers only, and are skipped when a single comparison adds more than 500 new dependencies.
+- Only relative `extends` in `tsconfig.json` are followed; aliases defined in an npm-package base config are not resolved. Workspace package names (`@org/pkg` resolved through `node_modules` symlinks) are not resolved either.
+- Changing the analyzer version changes which edges are detected. `pr-review` analyzes both trees with the same version, so this is safe there; re-save the baseline before using `review` against an older baseline.
+- There is no LLM layer. Findings are deterministic and evidence-backed.
+- Cycles are detected on the import-time graph only. Imports inside `if TYPE_CHECKING:`, TypeScript `import type` / all-`type` named imports, function-local imports, and dynamic `import()` still count as dependencies for layer drift, but cannot form a cycle.
+- Cycles are tracked as groups of files that import each other (strongly connected components). A new import between files already in the same group is not new drift; a file joining a group is.
+- Intentional load-time cycles, such as the Flask pattern of importing routes at the bottom of a package `__init__.py`, are still reported. If they already exist in the baseline or on the base branch they are not new PR drift.
+
+---
+
+## Development
+
+The CLI and engine use only the Python standard library (3.9+). All code lives in the `adre` package; FastAPI and Uvicorn are only needed for the optional web UI (`adre/web.py`, extra `web`).
+
+```
+pip install -e ".[web]"      # same as: pip install -r requirements.txt
+python3 -m unittest discover
+```
+
+Web UI tests are skipped when FastAPI is not installed. CI runs the suite on Python 3.9 and 3.12, and this repository checks its own pull requests with its own action against its committed baseline.
 
 ---
 
 ## Status
 
-This is an active research + product system.
+Active product. The architecture baseline and PR review path are the source of truth for drift.
+
+---
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

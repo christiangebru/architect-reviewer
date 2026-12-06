@@ -1,0 +1,3404 @@
+import json
+import os
+import platform
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from html import escape
+from urllib.parse import quote
+
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+
+from adre.analyzers.architecture import (
+    analyze_project_architecture,
+    count_severities,
+)
+from adre.core.baseline import (
+    compare_to_baseline,
+    load_architecture_baseline,
+    resolve_baseline_path,
+    save_architecture_baseline,
+)
+from adre.core.decision_engine import generate_architecture_decisions
+from adre.core.evolution_intelligence import analyze_architecture_evolution
+from adre.core.explainer import attach_explanation_context_to_decisions, generate_architecture_explanation
+from adre.core.git_intelligence import extract_git_snapshots
+from adre.core.project import analyze_project_drift, scan_project_structure
+from adre.core.repositories import (
+    allowed_source_roots,
+    ensure_repository_context,
+    get_pinned_repositories,
+    get_recent_repositories,
+    list_browsable_directories,
+    normalize_local_path,
+    register_github_repository,
+    register_local_repository,
+    repository_display_context,
+    toggle_repository_pin,
+)
+from adre.core.stability_intelligence import analyze_architecture_stability
+from adre.core.snapshots import (
+    build_architecture_history,
+    compare_snapshot_data,
+    load_snapshot_file,
+    save_architecture_snapshot,
+)
+from adre.graph.dependencies import build_dependency_graph
+from adre.reports.architecture import build_architecture_report
+
+app = FastAPI()
+
+
+SOURCE_ROOT = os.path.realpath(os.getcwd())
+DEFAULT_EXAMPLE_PATH = os.path.join(SOURCE_ROOT, "examples", "test_project")
+VSCODE_INSTALL_URL = "https://code.visualstudio.com/docs/setup/mac"
+
+
+def resolve_repository_path(path):
+    if not path:
+        raise ValueError("Repository path is required.")
+    return normalize_local_path(path)
+
+
+def default_repository_path():
+    recent = get_recent_repositories(limit=1)
+    if recent:
+        return recent[0]["path"]
+    if os.path.isdir(DEFAULT_EXAMPLE_PATH):
+        return DEFAULT_EXAMPLE_PATH
+    return SOURCE_ROOT
+
+
+def parse_select_query(select):
+    if not select:
+        return None
+    parts = [part.strip() for part in select.replace(";", ",").split(",") if part.strip()]
+    return parts or None
+
+
+def vscode_cli_candidates():
+    candidates = ["code"]
+    if platform.system() == "Darwin":
+        candidates.extend([
+            "/usr/local/bin/code",
+            "/opt/homebrew/bin/code",
+            os.path.expanduser("~/bin/code"),
+            "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+        ])
+    elif platform.system() == "Windows":
+        candidates.extend([
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Microsoft VS Code", "bin", "code.cmd"),
+        ])
+    return candidates
+
+
+def vscode_cli_path():
+    for candidate in vscode_cli_candidates():
+        if os.path.isabs(candidate):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+            continue
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
+
+
+def open_in_vscode(file_path, line=1):
+    target = f"{file_path}:{max(1, int(line or 1))}"
+    cli = vscode_cli_path()
+    if cli:
+        subprocess.run([cli, "-g", target], check=True, capture_output=True, text=True)
+        return "cli"
+
+    if platform.system() == "Darwin":
+        subprocess.run(
+            ["open", "-a", "Visual Studio Code", "--args", "-g", target],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return "app"
+
+    raise FileNotFoundError("VS Code CLI unavailable")
+
+
+def reveal_in_file_manager(file_path):
+    absolute_path = os.path.realpath(file_path)
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.run(["open", "-R", absolute_path], check=True, capture_output=True, text=True)
+        return "finder"
+    if system == "Windows":
+        subprocess.run(["explorer", "/select,", absolute_path], check=True, capture_output=True, text=True)
+        return "explorer"
+    parent = os.path.dirname(absolute_path)
+    opener = shutil.which("xdg-open")
+    if opener:
+        subprocess.run([opener, parent], check=True, capture_output=True, text=True)
+        return "file-manager"
+    raise FileNotFoundError("No supported file manager command found.")
+
+
+def safe_source_path(file_path):
+    if not file_path:
+        return None
+    if os.path.isabs(file_path):
+        candidate = file_path
+    else:
+        candidate = os.path.join(SOURCE_ROOT, file_path)
+    absolute_path = os.path.realpath(candidate)
+    source_roots = allowed_source_roots()
+    if not any(absolute_path == root or absolute_path.startswith(root + os.sep) for root in source_roots):
+        return None
+    if not os.path.isfile(absolute_path):
+        return None
+    return absolute_path
+
+
+def open_result_page(title, message, file_path=None, line=None, vscode_available=False, show_vscode_help=False):
+    safe_line = max(1, int(line or 1))
+    actions_html = ""
+    install_help = ""
+    if file_path:
+        encoded_file = quote(file_path)
+        finder_label = "Open in Finder" if platform.system() == "Darwin" else "Reveal in File Manager"
+        retry_vscode_html = ""
+        if not vscode_available:
+            retry_vscode_html = (
+                f'<a href="/open?path={encoded_file}&line={safe_line}" '
+                'class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">'
+                "Retry VS Code</a>"
+            )
+        actions_html = f"""
+        <div class="mt-5 flex flex-wrap gap-2">
+            <button
+                type="button"
+                class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200"
+                data-copy-path-button
+                data-copy-path="{escape(file_path, quote=True)}"
+            >
+                Copy Path
+            </button>
+            <a
+                href="/open-folder?path={encoded_file}"
+                class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200"
+            >
+                {escape(finder_label)}
+            </a>
+            {retry_vscode_html}
+        </div>
+        <div class="mt-4 glass rounded-xl px-4 py-3">
+            <div class="text-xs uppercase tracking-wide text-slate-500">Source path</div>
+            <div class="mt-2 break-all font-mono text-sm text-slate-200">{escape(file_path)}</div>
+            <div class="mt-2 text-xs text-slate-500">Line {escape(str(safe_line))}</div>
+        </div>
+        """
+        if show_vscode_help:
+            install_help = f"""
+            <div class="mt-4 glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-400">
+                Install the VS Code shell command from the Command Palette:
+                <span class="font-mono text-slate-200">Shell Command: Install 'code' command in PATH</span>.
+                <a href="{escape(VSCODE_INSTALL_URL)}" class="ml-1 text-slate-200 underline">VS Code setup guide</a>
+            </div>
+            """
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{escape(title)}</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(quote(default_repository_path()))}
+        <main class="mx-auto max-w-3xl px-6 py-10">
+            <section class="glass glass-card p-6">
+                <p class="text-sm font-medium uppercase tracking-wide text-white/60">Source navigation</p>
+                <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">{escape(title)}</h1>
+                <p class="mt-4 text-sm leading-6 text-slate-400">{escape(message)}</p>
+                {install_help}
+                {actions_html}
+                <button type="button" onclick="history.back()" class="glass-btn mt-5 rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                    Back
+                </button>
+            </section>
+        </main>
+        <script>
+            document.querySelectorAll('[data-copy-path-button]').forEach((button) => {{
+                button.addEventListener('click', async () => {{
+                    const copyPath = button.dataset.copyPath;
+                    const originalLabel = button.textContent;
+                    try {{
+                        await navigator.clipboard.writeText(copyPath);
+                        button.textContent = 'Path Copied';
+                    }} catch (error) {{
+                        button.textContent = 'Copy Failed';
+                    }}
+                    window.setTimeout(() => {{ button.textContent = originalLabel; }}, 1400);
+                }});
+            }});
+        </script>
+    </body>
+    </html>
+    """
+
+
+def liquid_glass_styles():
+    return """
+    <style>
+        :root {
+            --bg: #16181c;
+            --panel: rgba(255,255,255,0.05);
+            --panel-hover: rgba(255,255,255,0.08);
+            --border: rgba(255,255,255,0.10);
+            --text: #e5e7eb;
+            --app-bg: var(--bg);
+            --glass-border: rgba(255,255,255,0.12);
+            --glass-border-strong: rgba(255,255,255,0.18);
+            --glass-top: rgba(255,255,255,0.08);
+            --glass-bottom: rgba(255,255,255,0.03);
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        .app-bg {
+            background:
+                radial-gradient(circle at 20% 0%, rgba(255,255,255,0.055), transparent 32%),
+                radial-gradient(circle at 90% 10%, rgba(255,255,255,0.035), transparent 28%),
+                radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+                var(--app-bg);
+            background-size: auto, auto, 22px 22px, auto;
+        }
+        .glass {
+            position: relative;
+            border: 1px solid rgba(255,255,255,0.10);
+            background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03));
+            box-shadow:
+                0 8px 24px rgba(0,0,0,0.35),
+                inset 0 1px 0 rgba(255,255,255,0.06);
+            backdrop-filter: blur(18px) saturate(140%);
+            -webkit-backdrop-filter: blur(18px) saturate(140%);
+        }
+        .glass-card {
+            width: 100%;
+            border-radius: 16px;
+            overflow: hidden;
+            color: #e5e7eb;
+            transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+        }
+        .glass-card:hover {
+            border-color: rgba(255,255,255,0.14);
+            background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.035));
+            box-shadow:
+                0 10px 26px rgba(0,0,0,0.36),
+                inset 0 1px 0 rgba(255,255,255,0.07);
+        }
+        .glass-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(255,255,255,0.11);
+            background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.035));
+            box-shadow:
+                inset 0 1px 0 rgba(255,255,255,0.06),
+                0 6px 18px rgba(0,0,0,0.20);
+            backdrop-filter: blur(16px) saturate(135%);
+            -webkit-backdrop-filter: blur(16px) saturate(135%);
+            transition: transform 170ms ease, border-color 170ms ease, background 170ms ease;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .glass-btn:hover {
+            transform: translateY(-1px) scale(1.02);
+            border-color: rgba(255,255,255,0.20);
+            background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.045));
+        }
+        .glass-btn:active {
+            transform: scale(0.98);
+        }
+        .glass-nav {
+            border-bottom: 1px solid rgba(255,255,255,0.09);
+            background: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.02));
+            backdrop-filter: blur(26px) saturate(170%);
+            -webkit-backdrop-filter: blur(26px) saturate(170%);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 14px 40px rgba(0,0,0,0.24);
+        }
+        .issue-card {
+            border-left: 1px solid rgba(255,255,255,0.16);
+        }
+        .severity-badge {
+            display: inline-flex;
+            align-items: center;
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.12);
+            padding: 4px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .severity-critical {
+            color: #fecaca;
+            background: rgba(127,29,29,0.24);
+            border-color: rgba(248,113,113,0.24);
+        }
+        .severity-high {
+            color: #fed7aa;
+            background: rgba(124,45,18,0.22);
+            border-color: rgba(251,146,60,0.24);
+        }
+        .severity-medium {
+            color: #fde68a;
+            background: rgba(113,63,18,0.20);
+            border-color: rgba(245,158,11,0.22);
+        }
+        .severity-low {
+            color: #cbd5e1;
+            background: rgba(51,65,85,0.28);
+            border-color: rgba(148,163,184,0.20);
+        }
+        .source-btn {
+            border-color: rgba(148,163,184,0.26);
+            background: linear-gradient(180deg, rgba(226,232,240,0.18), rgba(148,163,184,0.08));
+            color: #f8fafc;
+        }
+        .code-preview {
+            display: grid;
+            grid-template-rows: 0fr;
+            opacity: 0;
+            transition: grid-template-rows 180ms ease, opacity 180ms ease, margin-top 180ms ease;
+            margin-top: 0;
+        }
+        .code-preview.is-open {
+            grid-template-rows: 1fr;
+            opacity: 1;
+            margin-top: 16px;
+        }
+        .code-preview-inner {
+            min-height: 0;
+            overflow: hidden;
+        }
+        .code-block {
+            border-radius: 14px;
+            border: 1px solid rgba(255,255,255,0.09);
+            background: rgba(10,12,15,0.58);
+            color: #d1d5db;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            font-size: 12px;
+            line-height: 1.65;
+            overflow-x: auto;
+        }
+        .code-line {
+            display: grid;
+            grid-template-columns: 4.25rem minmax(0, 1fr);
+            gap: 1rem;
+            padding: 0 14px;
+            white-space: pre;
+        }
+        .code-line-number {
+            color: rgba(148,163,184,0.68);
+            text-align: right;
+            user-select: none;
+        }
+        .code-line.is-highlighted {
+            background: rgba(245,158,11,0.13);
+            box-shadow: inset 2px 0 0 rgba(245,158,11,0.48);
+        }
+        .code-empty {
+            border-radius: 14px;
+            border: 1px solid rgba(255,255,255,0.09);
+            background: rgba(10,12,15,0.40);
+            padding: 14px;
+            color: #94a3b8;
+            font-size: 0.86rem;
+        }
+        .canvas-bg {
+            background:
+                radial-gradient(circle at 20% 0%, rgba(255,255,255,0.045), transparent 32%),
+                radial-gradient(circle at 90% 10%, rgba(255,255,255,0.035), transparent 28%),
+                radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+                var(--app-bg);
+            background-size: auto, auto, 22px 22px, auto;
+        }
+        .liquid-action {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            min-width: 152px;
+            overflow: hidden;
+            isolation: isolate;
+            padding: 13px 26px;
+            border-radius: 28px;
+            border: 1px solid rgba(255,255,255,0.24);
+            color: #0f172a;
+            font-weight: 700;
+            letter-spacing: 0;
+            box-shadow:
+                0 18px 42px rgba(0,0,0,0.38),
+                0 1px 0 rgba(255,255,255,0.18),
+                inset 0 1px 0 rgba(255,255,255,0.42);
+            transform: translateZ(0);
+            transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .liquid-action::before {
+            content: "";
+            position: absolute;
+            inset: 1px;
+            z-index: 4;
+            border-radius: inherit;
+            background:
+                linear-gradient(180deg, rgba(255,255,255,0.62), rgba(255,255,255,0.08) 38%, rgba(255,255,255,0.0) 64%),
+                radial-gradient(circle at 26% 20%, rgba(255,255,255,0.72), transparent 20%);
+            opacity: 0.72;
+            mix-blend-mode: screen;
+            pointer-events: none;
+            transition: opacity 180ms ease, transform 180ms ease;
+        }
+        .liquid-action::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            border-radius: inherit;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.85), transparent 45%),
+                linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0.0));
+            opacity: 0.34;
+            pointer-events: none;
+        }
+        .liquid-action:hover {
+            transform: translateY(-2px) scale(1.025);
+            border-color: rgba(255,255,255,0.34);
+            box-shadow:
+                0 22px 48px rgba(0,0,0,0.42),
+                0 1px 0 rgba(255,255,255,0.20),
+                inset 0 1px 0 rgba(255,255,255,0.48);
+        }
+        .liquid-action:hover::before {
+            opacity: 0.88;
+            transform: translateY(-1px);
+        }
+        .liquid-action:active {
+            transform: scale(0.975);
+        }
+        .liquid-action:active .liquid-depth {
+            filter: saturate(1.04) brightness(0.98);
+        }
+        .liquid-depth,
+        .liquid-layer,
+        .liquid-shine,
+        .liquid-shadow,
+        .text-overlay {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+        }
+        .liquid-depth {
+            z-index: 1;
+            overflow: hidden;
+            background:
+                radial-gradient(circle at 22% 20%, rgba(255,255,255,0.95), transparent 26%),
+                linear-gradient(120deg, rgba(255,255,255,0.95), rgba(180,200,255,0.95));
+        }
+        .liquid-layer {
+            z-index: 1;
+            inset: -42%;
+            background:
+                conic-gradient(
+                    from 0deg,
+                    rgba(255,255,255,0.95),
+                    rgba(180,200,255,0.95),
+                    rgba(226,232,240,0.92),
+                    rgba(255,255,255,0.95),
+                    rgba(180,200,255,0.95)
+                );
+            filter: blur(9px) saturate(145%);
+            mix-blend-mode: soft-light;
+            animation: liquidRotate 7.5s linear infinite;
+            opacity: 0.92;
+        }
+        .liquid-layer.layer-b {
+            inset: -54%;
+            animation-duration: 11s;
+            animation-direction: reverse;
+            opacity: 0.58;
+            filter: blur(14px) saturate(155%);
+            transform-origin: 46% 52%;
+        }
+        .liquid-layer.layer-c {
+            inset: -30%;
+            animation-duration: 5.8s;
+            opacity: 0.38;
+            filter: blur(20px);
+            mix-blend-mode: overlay;
+        }
+        .liquid-shine {
+            z-index: 3;
+            background:
+                radial-gradient(circle at 18% 18%, rgba(255,255,255,0.92), transparent 19%),
+                linear-gradient(105deg, rgba(255,255,255,0.62), rgba(255,255,255,0.10) 36%, rgba(255,255,255,0.0) 62%);
+            opacity: 0.58;
+            transform: translateX(-10%);
+            animation: liquidHighlight 4.8s ease-in-out infinite;
+            mix-blend-mode: screen;
+        }
+        .liquid-shadow {
+            z-index: 2;
+            background:
+                radial-gradient(circle at 72% 78%, rgba(15,23,42,0.22), transparent 32%),
+                linear-gradient(180deg, rgba(255,255,255,0.18), rgba(15,23,42,0.10));
+            mix-blend-mode: multiply;
+            opacity: 0.45;
+        }
+        .text-overlay {
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 24px;
+            color: rgba(15,23,42,0.92);
+            text-shadow: 0 1px 0 rgba(255,255,255,0.46);
+            transition: color 180ms ease, transform 180ms ease, text-shadow 180ms ease;
+        }
+        .liquid-action:hover .text-overlay {
+            color: rgba(2,6,23,0.96);
+            transform: translateY(-1px);
+            text-shadow: 0 1px 0 rgba(255,255,255,0.62);
+        }
+        .liquid-action:active .text-overlay {
+            transform: translateY(1px);
+        }
+        @keyframes liquidRotate {
+            from { transform: rotate(0deg) scale(1.02); }
+            to { transform: rotate(360deg) scale(1.02); }
+        }
+        @keyframes liquidHighlight {
+            0%, 100% { transform: translateX(-12%) translateY(-2%); opacity: 0.50; }
+            50% { transform: translateX(10%) translateY(3%); opacity: 0.74; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .liquid-layer,
+            .liquid-shine {
+                animation: none;
+            }
+        }
+    </style>
+    """
+
+
+def landing_visual_styles():
+    return """
+    <style>
+        .hero-visual {
+            min-height: 520px;
+            perspective: 1200px;
+        }
+        .local-folder-entry {
+            min-height: 260px;
+            border-radius: 16px;
+            transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+        }
+        .local-folder-entry:hover {
+            border-color: rgba(245, 158, 11, 0.24);
+            background:
+                radial-gradient(circle at 50% 26%, rgba(245,158,11,0.08), transparent 38%),
+                linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.035));
+            box-shadow:
+                0 14px 32px rgba(0,0,0,0.38),
+                0 0 34px rgba(245,158,11,0.08),
+                inset 0 1px 0 rgba(255,255,255,0.07);
+        }
+        .file {
+            transition: transform 220ms ease;
+        }
+        .local-folder-entry:hover .file,
+        .file:focus-visible {
+            transform: translateY(-4px) rotateX(5deg);
+            outline: none;
+        }
+        .work-5,
+        .work-4,
+        .work-3,
+        .work-2,
+        .work-1 {
+            transition: transform 260ms ease, filter 260ms ease, opacity 260ms ease;
+            box-shadow: 0 18px 28px rgba(0,0,0,0.22);
+        }
+        .work-5::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: -18px;
+            width: 96px;
+            height: 34px;
+            border-radius: 16px 16px 0 0;
+            background: rgb(217 119 6);
+        }
+        .local-folder-entry:hover .work-5 {
+            transform: rotateX(-15deg);
+            filter: brightness(1.05);
+        }
+        .local-folder-entry:hover .work-4 {
+            transform: translateY(-8px) rotateX(-18deg);
+        }
+        .local-folder-entry:hover .work-3 {
+            transform: translateY(-14px) rotateX(-22deg);
+        }
+        .local-folder-entry:hover .work-2 {
+            transform: translateY(-20px) rotateX(-26deg);
+        }
+        .local-folder-entry:hover .work-1 {
+            transform: translateY(2px) rotateX(-8deg);
+            filter: brightness(1.04);
+        }
+        .architecture-orbit {
+            position: relative;
+            height: 520px;
+            transform-style: preserve-3d;
+            animation: architectureOrbit 28s linear infinite;
+        }
+        .architecture-node {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 168px;
+            min-height: 88px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.15);
+            background:
+                linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.035)),
+                radial-gradient(circle at 24% 18%, rgba(255,255,255,0.18), transparent 34%);
+            box-shadow:
+                0 24px 54px rgba(0,0,0,0.34),
+                inset 0 1px 0 rgba(255,255,255,0.10);
+            backdrop-filter: blur(20px) saturate(155%);
+            -webkit-backdrop-filter: blur(20px) saturate(155%);
+            color: rgba(229,231,235,0.92);
+            font-size: 0.88rem;
+            font-weight: 650;
+            text-align: center;
+            line-height: 1.35;
+            letter-spacing: 0;
+            transform-style: preserve-3d;
+        }
+        .architecture-node::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: linear-gradient(135deg, rgba(255,255,255,0.16), rgba(170,190,220,0.07), rgba(120,140,170,0.05));
+            opacity: 0.8;
+            pointer-events: none;
+        }
+        .architecture-node span {
+            position: relative;
+            z-index: 1;
+        }
+        .architecture-core {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 230px;
+            min-height: 132px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 22px;
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.18);
+            background:
+                linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04)),
+                radial-gradient(circle at 50% 0%, rgba(210,220,235,0.16), transparent 58%);
+            box-shadow:
+                0 28px 64px rgba(0,0,0,0.42),
+                inset 0 1px 0 rgba(255,255,255,0.13);
+            backdrop-filter: blur(24px) saturate(165%);
+            -webkit-backdrop-filter: blur(24px) saturate(165%);
+            transform: translate3d(-50%, -50%, 90px);
+            transform-style: preserve-3d;
+        }
+        .architecture-core .core-label {
+            color: rgba(255,255,255,0.9);
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+        .architecture-core .core-value {
+            color: white;
+            font-size: 1.55rem;
+            font-weight: 720;
+        }
+        .architecture-node:nth-child(1) { transform: translate3d(-50%, -50%, 0) rotateY(0deg) translateZ(250px); }
+        .architecture-node:nth-child(2) { transform: translate3d(-50%, -50%, 0) rotateY(40deg) translateZ(250px); }
+        .architecture-node:nth-child(3) { transform: translate3d(-50%, -50%, 0) rotateY(80deg) translateZ(250px); }
+        .architecture-node:nth-child(4) { transform: translate3d(-50%, -50%, 0) rotateY(120deg) translateZ(250px); }
+        .architecture-node:nth-child(5) { transform: translate3d(-50%, -50%, 0) rotateY(160deg) translateZ(250px); }
+        .architecture-node:nth-child(6) { transform: translate3d(-50%, -50%, 0) rotateY(200deg) translateZ(250px); }
+        .architecture-node:nth-child(7) { transform: translate3d(-50%, -50%, 0) rotateY(240deg) translateZ(250px); }
+        .architecture-node:nth-child(8) { transform: translate3d(-50%, -50%, 0) rotateY(280deg) translateZ(250px); }
+        .architecture-node:nth-child(9) { transform: translate3d(-50%, -50%, 0) rotateY(320deg) translateZ(250px); }
+        .architecture-rail {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 440px;
+            height: 440px;
+            border-radius: 999px;
+            border: 1px solid rgba(210,220,235,0.11);
+            transform: translate(-50%, -50%) rotateX(72deg);
+            box-shadow: inset 0 0 42px rgba(255,255,255,0.035);
+        }
+        @keyframes architectureOrbit {
+            from { transform: rotateX(-8deg) rotateY(0deg); }
+            to { transform: rotateX(-8deg) rotateY(360deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .architecture-orbit {
+                animation: none;
+            }
+        }
+    </style>
+    """
+
+
+def liquid_action_button(label, href=None, extra_class=""):
+    safe_label = escape(label)
+    content = f"""
+        <span class="liquid-depth">
+            <span class="liquid-layer layer-a"></span>
+            <span class="liquid-layer layer-b"></span>
+            <span class="liquid-layer layer-c"></span>
+            <span class="liquid-shadow"></span>
+            <span class="liquid-shine"></span>
+        </span>
+        <span class="text-overlay">{safe_label}</span>
+    """
+    class_name = f"liquid-action {extra_class}".strip()
+
+    if href:
+        return f'<a href="{escape(href, quote=True)}" class="{class_name}">{content}</a>'
+
+    return f'<span class="{class_name}">{content}</span>'
+
+
+def repository_context_chip(repo):
+    if not repo:
+        return ""
+    last_analyzed = repo.get("last_analyzed") or "not tracked"
+    return f"""
+    <div class="glass rounded-xl px-3 py-2 text-xs text-slate-400">
+        <span class="font-semibold text-slate-100">{escape(repo.get("name", "Repository"))}</span>
+        <span class="mx-2 text-slate-600">/</span>
+        <span>{escape(repo.get("source_type", "local"))}</span>
+        <span class="mx-2 text-slate-600">/</span>
+        <span>{escape(last_analyzed)}</span>
+    </div>
+    """
+
+
+def product_nav(encoded_path=None, repo=None):
+    if not encoded_path:
+        encoded_path = quote(default_repository_path())
+    return f"""
+    <nav class="glass-nav">
+        <div class="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-4 md:flex-row md:items-center md:justify-between">
+            <div class="flex flex-col gap-2">
+                <a href="/" class="text-sm font-semibold uppercase tracking-wide text-white/80">ADRE</a>
+                {repository_context_chip(repo)}
+            </div>
+            <div class="flex flex-wrap gap-2 text-sm">
+                <a href="/" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Home</a>
+                <a href="/decisions?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Decisions</a>
+                <a href="/explore?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Explore</a>
+                <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Dashboard</a>
+                <a href="/graph?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Graph</a>
+                <a href="/evolution?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Evolution</a>
+                <a href="/stability?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-slate-200">Stability</a>
+            </div>
+        </div>
+    </nav>
+    """
+
+
+def resolve_project_file(project_path, file_path):
+    if not file_path:
+        return None
+    if os.path.isabs(file_path):
+        return os.path.normpath(file_path)
+    return os.path.normpath(os.path.join(project_path, file_path))
+
+
+def issue_search_terms(issue):
+    terms = []
+    imported = issue.get("imported", "")
+    if issue.get("issue_type") == "cycle" and " -> " in imported:
+        imported = imported.split(" -> ", 1)[0]
+    if imported:
+        terms.extend([
+            imported,
+            imported.replace("/", ".").replace(".py", ""),
+            os.path.splitext(os.path.basename(imported))[0],
+        ])
+    return [term for term in dict.fromkeys(terms) if term]
+
+
+def find_issue_line(project_path, issue):
+    if issue.get("line"):
+        try:
+            return max(1, int(issue["line"]))
+        except (TypeError, ValueError):
+            pass
+    absolute_path = resolve_project_file(project_path, issue.get("file"))
+    if not absolute_path or not os.path.isfile(absolute_path):
+        return 1
+
+    terms = issue_search_terms(issue)
+    try:
+        with open(absolute_path, "r", encoding="utf-8") as source:
+            lines = source.readlines()
+    except OSError:
+        return 1
+
+    for index, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if ("import " in stripped or "from " in stripped) and any(term in stripped for term in terms):
+            return index
+
+    for index, line in enumerate(lines, start=1):
+        if line.strip():
+            return index
+    return 1
+
+
+def code_preview(project_path, issue, context=5):
+    absolute_path = resolve_project_file(project_path, issue.get("file"))
+    if not absolute_path or not os.path.isfile(absolute_path):
+        return {
+            "line_start": 1,
+            "line_end": 1,
+            "highlight_start": 1,
+            "highlight_end": 1,
+            "html": '<div class="code-empty">Source file is not available from this runtime.</div>',
+        }
+
+    highlight_line = find_issue_line(project_path, issue)
+    try:
+        with open(absolute_path, "r", encoding="utf-8") as source:
+            lines = source.readlines()
+    except OSError:
+        return {
+            "line_start": highlight_line,
+            "line_end": highlight_line,
+            "highlight_start": highlight_line,
+            "highlight_end": highlight_line,
+            "html": '<div class="code-empty">Source preview could not be read.</div>',
+        }
+
+    if not lines:
+        return {
+            "line_start": 1,
+            "line_end": 1,
+            "highlight_start": 1,
+            "highlight_end": 1,
+            "html": '<div class="code-empty">Source file is empty.</div>',
+        }
+
+    start = max(1, highlight_line - context)
+    end = min(len(lines), highlight_line + context)
+    rendered_lines = []
+    for line_number in range(start, end + 1):
+        line = lines[line_number - 1].rstrip("\n")
+        highlighted = " is-highlighted" if line_number == highlight_line else ""
+        rendered_lines.append(
+            f"""
+            <div class="code-line{highlighted}">
+                <span class="code-line-number">{line_number}</span>
+                <span>{escape(line) or " "}</span>
+            </div>
+            """
+        )
+
+    return {
+        "line_start": start,
+        "line_end": end,
+        "highlight_start": highlight_line,
+        "highlight_end": highlight_line,
+        "html": f'<div class="code-block py-3">{"".join(rendered_lines)}</div>',
+    }
+
+
+def source_targets(project_path, issue, preview):
+    file_path = issue.get("file", "")
+    absolute_path = resolve_project_file(project_path, file_path) or file_path
+    line_start = preview["highlight_start"]
+    line_end = preview["highlight_end"]
+    github_repository = os.environ.get("GITHUB_REPOSITORY")
+    branch = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME") or "main"
+    remote_url = ""
+    if github_repository:
+        remote_url = (
+            f"https://github.com/{github_repository}/blob/{quote(branch)}/"
+            f"{quote(file_path)}#L{line_start}-L{line_end}"
+        )
+    return {
+        "absolute_path": absolute_path,
+        "open_url": f"/open?path={quote(absolute_path)}&line={line_start}",
+        "remote_url": remote_url,
+    }
+
+
+def issue_title(issue):
+    if issue.get("title"):
+        return issue["title"]
+    if issue.get("issue_type") == "cycle":
+        return "Circular dependency detected"
+    if issue.get("issue_type") == "repository_bypass":
+        return "Architecture drift detected"
+    if issue.get("issue_type") == "layer_skip":
+        return "Architecture drift detected"
+    source_layer = issue.get("layer", "unknown")
+    imported_layer = issue.get("imported_layer", "unknown")
+    return f"Layer boundary violation: {source_layer} -> {imported_layer}"
+
+
+def short_issue_explanation(issue):
+    explanation = issue.get("explanation", "")
+    if ". " in explanation:
+        return explanation.split(". ", 1)[0] + "."
+    return explanation
+
+
+def render_issue_cards(project_path, issues):
+    if not issues:
+        return '<div class="text-sm text-slate-500">No architecture issues detected.</div>'
+
+    cards = []
+    for index, issue in enumerate(issues[:12], start=1):
+        preview = code_preview(project_path, issue)
+        targets = source_targets(project_path, issue, preview)
+        severity = issue.get("severity", "low")
+        kind = issue.get("kind") or "deterministic"
+        kind_label = "Proven from code" if kind == "deterministic" else "Inferred"
+        confidence = issue.get("confidence")
+        confidence_label = "{0:.0%}".format(confidence) if confidence is not None else ""
+        safe_file = escape(issue.get("file", "unknown"))
+        problem = escape(issue.get("problem") or short_issue_explanation(issue) or "")
+        evidence_items = issue.get("evidence") or []
+        evidence_html = "".join(
+            f'<div class="font-mono text-xs text-slate-300">{escape(item)}</div>'
+            for item in evidence_items[:4]
+        )
+        pattern = escape(issue.get("established") or issue.get("established_pattern") or "")
+        why = escape(issue.get("reason") or issue.get("why_it_matters") or "")
+        changed = escape(issue.get("changed") or "")
+        affected = issue.get("affected_files") or []
+        affected_html = escape(", ".join(affected[:8])) if affected else safe_file
+        cards.append(
+            f"""
+            <article class="glass glass-card issue-card p-5" data-issue-card>
+                <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <h3 class="text-base font-semibold text-slate-100">{escape(issue_title(issue))}</h3>
+                            <span class="severity-badge severity-{escape(severity)}">{escape(severity)}</span>
+                            <span class="glass-btn rounded-xl px-3 py-1 text-xs text-slate-200">{escape(kind_label)}</span>
+                            {f'<span class="text-xs text-slate-400">Confidence {escape(confidence_label)}</span>' if confidence_label else ""}
+                        </div>
+                        <div class="mt-2 break-all font-mono text-xs text-slate-400">{safe_file}</div>
+                        <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">{problem}</p>
+                        {f'<div class="mt-2 text-xs text-slate-400">Changed: {changed}</div>' if changed else ""}
+                        <div class="mt-4 grid gap-3 text-sm text-slate-400 md:grid-cols-2">
+                            <div>
+                                <div class="text-xs uppercase tracking-wide text-slate-500">Evidence</div>
+                                <div class="mt-2 space-y-1">{evidence_html or '<div class="text-xs text-slate-500">No extra evidence attached.</div>'}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs uppercase tracking-wide text-slate-500">Established</div>
+                                <div class="mt-2 font-mono text-xs text-slate-300">{pattern or "Not inferred"}</div>
+                            </div>
+                        </div>
+                        <div class="mt-3 text-xs text-slate-500">Affected files: {affected_html}</div>
+                        {f'<p class="mt-3 max-w-3xl text-sm leading-6 text-slate-400">Reason: {why}</p>' if why else ""}
+                    </div>
+                    <div class="flex shrink-0 flex-wrap gap-2">
+                        <a
+                            href="{escape(targets["open_url"], quote=True)}"
+                            class="glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold"
+                        >
+                            View Source
+                        </a>
+                        <button
+                            type="button"
+                            class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200"
+                            data-copy-path-button
+                            data-copy-path="{escape(targets["absolute_path"], quote=True)}"
+                        >
+                            Copy Path
+                        </button>
+                        <button
+                            type="button"
+                            class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200"
+                            data-preview-button
+                            aria-expanded="false"
+                            aria-controls="issue-preview-{index}"
+                        >
+                            Preview Code
+                        </button>
+                    </div>
+                </div>
+                <div id="issue-preview-{index}" class="code-preview" data-code-preview>
+                    <div class="code-preview-inner">
+                        <div class="mb-2 flex items-center justify-between gap-3 text-xs text-slate-500">
+                            <span>Lines {preview["line_start"]}-{preview["line_end"]}</span>
+                            <span>Highlighted line {preview["highlight_start"]}</span>
+                        </div>
+                        {preview["html"]}
+                    </div>
+                </div>
+            </article>
+            """
+        )
+    return "\n".join(cards)
+
+
+def render_scope_panel(scope, encoded_path, select_value=""):
+    scope = scope or {}
+    languages = scope.get("languages") or {}
+    language_text = ", ".join(
+        "{0}: {1}".format(name, count) for name, count in sorted(languages.items())
+    ) or "none parsed"
+    selected = ", ".join(scope.get("selected_files") or []) or "entire repository"
+    expanded = ", ".join(scope.get("expanded_files") or []) or "none"
+    incremental = scope.get("incremental") or {}
+    if incremental:
+        incremental_html = """
+        <div class="mt-4 grid gap-3 text-xs text-slate-400 md:grid-cols-3 lg:grid-cols-6">
+            <div class="glass rounded-xl px-3 py-2">Discovered {0}</div>
+            <div class="glass rounded-xl px-3 py-2">Unchanged {1}</div>
+            <div class="glass rounded-xl px-3 py-2">Changed {2}</div>
+            <div class="glass rounded-xl px-3 py-2">Added {3}</div>
+            <div class="glass rounded-xl px-3 py-2">Deleted {4}</div>
+            <div class="glass rounded-xl px-3 py-2">Parsed {5} · Reused {1}</div>
+        </div>
+        """.format(
+            incremental.get("discovered", 0),
+            incremental.get("reused", 0),
+            incremental.get("changed", 0),
+            incremental.get("added", 0),
+            incremental.get("deleted", 0),
+            incremental.get("parsed", 0),
+        )
+    else:
+        incremental_html = ""
+    return f"""
+    <section class="glass glass-card mb-6 p-5">
+        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+            <div>
+                <div class="text-sm font-medium text-slate-400">What was analyzed</div>
+                <p class="mt-2 text-sm leading-6 text-slate-500">
+                    Indexed {scope.get("indexed_file_count", 0)} files and analyzed {scope.get("analyzed_file_count", 0)} files ({escape(language_text)}).
+                </p>
+            </div>
+            <div class="text-xs text-slate-500">{escape(scope.get("selection_mode", "repository"))}</div>
+        </div>
+        <div class="mt-4 grid gap-3 text-sm text-slate-300 md:grid-cols-3">
+            <div class="glass rounded-xl px-4 py-3">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Selected</div>
+                <div class="mt-2 break-all font-mono text-xs">{escape(selected)}</div>
+            </div>
+            <div class="glass rounded-xl px-4 py-3">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Expanded from dependencies</div>
+                <div class="mt-2 break-all font-mono text-xs">{escape(expanded)}</div>
+            </div>
+            <div class="glass rounded-xl px-4 py-3">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Parse errors</div>
+                <div class="mt-2">{scope.get("parse_errors", 0)}</div>
+            </div>
+        </div>
+        <div class="mt-3 grid gap-3 text-xs text-slate-500 md:grid-cols-2">
+            <div>Unsupported files: {scope.get("unsupported_files", 0)}</div>
+            <div>Excluded: {escape(", ".join((scope.get("excluded_directories") or [])[:8]))}</div>
+        </div>
+        {incremental_html}
+        <form action="/dashboard" method="get" class="mt-5 grid gap-3 md:grid-cols-[1fr_auto]">
+            <input type="hidden" name="path" value="{escape(scope.get("project_root") or "", quote=True)}">
+            <input
+                name="select"
+                value="{escape(select_value)}"
+                placeholder="controllers, services/user_service.py"
+                class="rounded-xl border border-white/10 bg-black/25 px-4 py-3 font-mono text-sm text-slate-100 outline-none transition focus:border-white/20"
+            >
+            <button type="submit" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                Analyze selection
+            </button>
+        </form>
+        <p class="mt-3 text-xs leading-5 text-slate-500">
+            Enter files or directories relative to the repository. Related imports are included automatically.
+        </p>
+    </section>
+    """
+
+
+def render_architecture_panel(baseline, encoded_path="", select_value="", baseline_saved=False, saved_summary=""):
+    baseline = baseline or {}
+    if not baseline:
+        return ""
+    enough = baseline.get("enough_structure")
+    classification = escape(str(baseline.get("classification") or "insufficient"))
+    if enough:
+        summary = escape(baseline.get("summary_path") or "Observed layers and dependency directions.")
+    else:
+        notes = baseline.get("notes") or []
+        summary = escape(notes[0] if notes else "Not enough repeated structure to establish architecture.")
+    extra = "&select={0}".format(quote(select_value)) if select_value else ""
+    if baseline_saved:
+        status = "Saved baseline: {0}".format(escape(saved_summary or baseline.get("summary_path") or "accepted architecture"))
+    else:
+        status = "No saved baseline. This panel is the current analysis, not an accepted architecture."
+    layers = [layer for layer in baseline.get("layers") or [] if layer.get("role") != "unknown"]
+    layer_html = "\n".join(
+        """
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-center justify-between gap-3">
+                <div class="font-semibold text-slate-100">{name}</div>
+                <div class="text-xs text-slate-400">{role} · {confidence:.0%}</div>
+            </div>
+            <div class="mt-2 text-xs leading-5 text-slate-500">{evidence}</div>
+        </div>
+        """.format(
+            name=escape(layer.get("name") or ""),
+            role=escape(layer.get("role") or "unknown"),
+            confidence=float(layer.get("confidence") or 0),
+            evidence=escape(((layer.get("evidence") or [{}])[0].get("detail") if layer.get("evidence") else "") or layer.get("classification") or ""),
+        )
+        for layer in layers[:8]
+    ) or '<div class="text-sm text-slate-500">No named layers were established from this scope.</div>'
+
+    direction_html = "\n".join(
+        """
+        <div class="font-mono text-xs text-slate-300">{source} → {target} <span class="text-slate-500">({mark}, {count})</span></div>
+        """.format(
+            source=escape(item.get("source") or ""),
+            target=escape(item.get("target") or ""),
+            mark="established" if item.get("established") else "observed",
+            count=item.get("count", 0),
+        )
+        for item in (baseline.get("directions") or [])[:10]
+    ) or '<div class="text-sm text-slate-500">No cross-layer directions observed.</div>'
+
+    pattern_html = "\n".join(
+        """
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="font-semibold text-slate-100">{name}</div>
+            <div class="mt-1 text-xs text-slate-400">{classification} · {confidence:.0%}</div>
+            <div class="mt-2 text-xs leading-5 text-slate-500">{evidence}</div>
+        </div>
+        """.format(
+            name=escape((pattern.get("name") or "").replace("_", " ")),
+            classification=escape(pattern.get("classification") or "inferred"),
+            confidence=float(pattern.get("confidence") or 0),
+            evidence=escape(((pattern.get("evidence") or [{}])[0].get("detail") if pattern.get("evidence") else "") or pattern.get("summary") or ""),
+        )
+        for pattern in (baseline.get("patterns") or [])[:6]
+    ) or '<div class="text-sm text-slate-500">No patterns had enough evidence to establish.</div>'
+
+    notes = "\n".join(
+        '<p class="mt-2 text-sm leading-6 text-slate-400">{0}</p>'.format(escape(note))
+        for note in (baseline.get("notes") or [])
+    )
+    return f"""
+    <section class="glass glass-card mb-6 p-5">
+        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+            <div>
+                <div class="text-sm font-medium text-slate-400">Architecture</div>
+                <p class="mt-2 text-sm leading-6 text-slate-300">{summary}</p>
+                <p class="mt-2 text-xs text-slate-500">{status}</p>
+                <p class="mt-2 text-xs text-slate-500">Classification: {classification} · Confidence {float(baseline.get("confidence") or 0):.2f}</p>
+                {notes}
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a href="/save-baseline?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Save baseline</a>
+                <a href="/review?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review against baseline</a>
+            </div>
+        </div>
+        <div class="mt-5 grid gap-4 lg:grid-cols-3">
+            <div>
+                <div class="text-xs uppercase tracking-wide text-slate-500">Detected layers</div>
+                <div class="mt-3 space-y-2">{layer_html}</div>
+            </div>
+            <div>
+                <div class="text-xs uppercase tracking-wide text-slate-500">Dependency direction</div>
+                <div class="mt-3 space-y-2">{direction_html}</div>
+            </div>
+            <div>
+                <div class="text-xs uppercase tracking-wide text-slate-500">Established patterns</div>
+                <div class="mt-3 space-y-2">{pattern_html}</div>
+            </div>
+        </div>
+    </section>
+    """
+
+
+def issue_card_script():
+    return """
+    <script>
+        document.querySelectorAll('[data-preview-button]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const card = button.closest('[data-issue-card]');
+                const preview = card.querySelector('[data-code-preview]');
+                const isOpen = preview.classList.toggle('is-open');
+                button.setAttribute('aria-expanded', String(isOpen));
+                button.textContent = isOpen ? 'Hide Code' : 'Preview Code';
+            });
+        });
+
+        document.querySelectorAll('[data-copy-path-button]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const copyPath = button.dataset.copyPath;
+                const originalLabel = button.textContent;
+                try {
+                    await navigator.clipboard.writeText(copyPath);
+                    button.textContent = 'Path Copied';
+                    window.setTimeout(() => { button.textContent = originalLabel; }, 1400);
+                } catch (error) {
+                    button.textContent = 'Source Path Ready';
+                    window.setTimeout(() => { button.textContent = originalLabel; }, 1400);
+                }
+            });
+        });
+    </script>
+    """
+
+
+@app.get("/open", response_class=HTMLResponse)
+def open_source(path: str, line: int = 1):
+    absolute_path = safe_source_path(path)
+    safe_line = max(1, int(line or 1))
+
+    if not absolute_path:
+        return open_result_page(
+            "Source file blocked",
+            "The requested source file is missing or outside the allowed project directory.",
+            path,
+            safe_line,
+        )
+
+    try:
+        open_in_vscode(absolute_path, safe_line)
+    except FileNotFoundError:
+        return open_result_page(
+            "VS Code CLI unavailable",
+            "The file is valid, but VS Code could not be launched from this environment. Use Copy Path, reveal the file in Finder, or install the VS Code shell command.",
+            absolute_path,
+            safe_line,
+            show_vscode_help=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        return open_result_page(
+            "Could not open VS Code",
+            f"VS Code launch returned exit code {exc.returncode}. Use Copy Path or reveal the file in Finder while you fix the VS Code CLI.",
+            absolute_path,
+            safe_line,
+            show_vscode_help=True,
+        )
+
+    return open_result_page(
+        "Opened in VS Code",
+        "VS Code was asked to open the source file at the relevant line.",
+        absolute_path,
+        safe_line,
+        vscode_available=True,
+    )
+
+
+@app.get("/open-folder", response_class=HTMLResponse)
+def open_folder(path: str):
+    absolute_path = safe_source_path(path)
+    if not absolute_path:
+        return open_result_page(
+            "Source file blocked",
+            "The requested source file is missing or outside the allowed project directory.",
+            path,
+        )
+
+    try:
+        reveal_in_file_manager(absolute_path)
+    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+        message = str(exc) or "Could not reveal the file in the system file manager."
+        return open_result_page(
+            "File manager unavailable",
+            message,
+            absolute_path,
+            show_vscode_help=False,
+        )
+
+    label = "Finder" if platform.system() == "Darwin" else "file manager"
+    return open_result_page(
+        f"Opened in {label}",
+        f"The source file was revealed in the system {label}.",
+        absolute_path,
+    )
+
+
+def repository_error_page(title, message, target=""):
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{escape(title)}</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(quote(default_repository_path()))}
+        <main class="mx-auto max-w-5xl px-6 py-10">
+            <section class="glass glass-card p-6">
+                <p class="text-sm font-medium uppercase tracking-wide text-white/60">Repository loading</p>
+                <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">{escape(title)}</h1>
+                <p class="mt-4 text-sm leading-6 text-slate-400">{escape(message)}</p>
+                {f'<div class="mt-4 break-all font-mono text-sm text-slate-500">{escape(target)}</div>' if target else ''}
+                <a href="/" class="glass-btn mt-5 rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Try another repository</a>
+            </section>
+            <section class="mt-6 glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">Recent Repositories</div>
+                <div class="mt-4 grid gap-3 md:grid-cols-2">{render_recent_repositories(show_pin=True)}</div>
+            </section>
+        </main>
+    </body>
+    </html>
+    """
+
+
+def render_repository_list_items(repositories, selectable=False, show_pin=False):
+    if not repositories:
+        return '<div class="text-sm text-slate-500">No repositories available.</div>'
+
+    items = []
+    for item in repositories:
+        encoded = quote(item["path"])
+        pin_badge = '<span class="ml-2 text-xs text-amber-200/80">pinned</span>' if item.get("pinned") else ""
+        if selectable:
+            items.append(
+                f"""
+                <button
+                    type="button"
+                    class="repo-picker-item glass glass-card w-full p-4 text-left"
+                    data-repo-path="{escape(item["path"], quote=True)}"
+                >
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="truncate font-semibold text-slate-100">{escape(item.get("name", "Repository"))}{pin_badge}</div>
+                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-500">{escape(item.get("source_type", "local"))}</div>
+                        </div>
+                        <div class="shrink-0 text-xs text-slate-500">{escape(item.get("last_analyzed", ""))}</div>
+                    </div>
+                    <div class="mt-3 break-all font-mono text-xs text-slate-500">{escape(item.get("path", ""))}</div>
+                </button>
+                """
+            )
+        else:
+            pin_action = ""
+            if show_pin:
+                pin_action = f"""
+                <a href="/toggle-pin?path={encoded}" class="glass-btn rounded-xl px-3 py-2 text-xs text-slate-300">
+                    {"Unpin" if item.get("pinned") else "Pin"}
+                </a>
+                """
+            items.append(
+                f"""
+                <div class="glass glass-card p-4">
+                    <div class="flex items-start justify-between gap-3">
+                        <a href="/dashboard?path={encoded}" class="min-w-0 flex-1">
+                            <div class="truncate font-semibold text-slate-100">{escape(item.get("name", "Repository"))}{pin_badge}</div>
+                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-500">{escape(item.get("source_type", "local"))}</div>
+                            <div class="mt-3 break-all font-mono text-xs text-slate-500">{escape(item.get("path", ""))}</div>
+                        </a>
+                        <div class="flex shrink-0 flex-col items-end gap-2">
+                            <div class="text-xs text-slate-500">{escape(item.get("last_analyzed", ""))}</div>
+                            {pin_action}
+                        </div>
+                    </div>
+                </div>
+                """
+            )
+    return "\n".join(items)
+
+
+def render_recent_repositories(selectable=False, show_pin=False):
+    return render_repository_list_items(get_recent_repositories(), selectable=selectable, show_pin=show_pin)
+
+
+def readable_source_type(source_type):
+    if source_type == "github":
+        return "GitHub Repository"
+    return "Local Repository"
+
+
+def relative_time_label(value):
+    if not value:
+        return "not analyzed"
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    seconds = max(0, int((datetime.now(timezone.utc) - parsed).total_seconds()))
+    if seconds < 60:
+        return "just now"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+    days = hours // 24
+    if days == 1:
+        return "Yesterday"
+    if days < 30:
+        return f"{days} days ago"
+    return parsed.date().isoformat()
+
+
+def render_home_repository_cards(repositories, empty_message="No repositories yet.", favorite=False):
+    if not repositories:
+        return f'<div class="glass rounded-xl px-4 py-4 text-sm text-slate-500">{escape(empty_message)}</div>'
+
+    cards = []
+    for item in repositories:
+        encoded_path = quote(item.get("path", ""))
+        reanalyze_target = item.get("source_url") if item.get("source_type") == "github" and item.get("source_url") else item.get("path", "")
+        reanalyze_url = f"/load-repository?source_type={quote(item.get('source_type', 'local'))}&target={quote(reanalyze_target)}"
+        pin_label = "Unpin" if item.get("pinned") else "Pin"
+        favorite_badge = '<span class="rounded-full border border-amber-300/20 px-2 py-1 text-xs text-amber-200/80">Favorite</span>' if favorite or item.get("pinned") else ""
+        cards.append(
+            f"""
+            <article class="glass glass-card p-4">
+                <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="truncate text-base font-semibold text-slate-100">{escape(item.get("name", "Repository"))}</h3>
+                            {favorite_badge}
+                        </div>
+                        <div class="mt-2 text-sm text-slate-400">{escape(readable_source_type(item.get("source_type", "local")))}</div>
+                        <div class="mt-1 text-xs text-slate-500">Last analyzed: {escape(relative_time_label(item.get("last_analyzed")))}</div>
+                        <div class="mt-3 break-all font-mono text-xs text-slate-600">{escape(item.get("path", ""))}</div>
+                    </div>
+                    <div class="flex shrink-0 flex-wrap gap-2 md:justify-end">
+                        <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Open Dashboard</a>
+                        <a href="{escape(reanalyze_url, quote=True)}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Reanalyze</a>
+                        <a href="/toggle-pin?path={encoded_path}" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-400">{escape(pin_label)}</a>
+                    </div>
+                </div>
+            </article>
+            """
+        )
+    return "\n".join(cards)
+
+
+def decision_one_line_reason(item):
+    reasons = [reason.strip() for reason in item.get("reason", []) if reason and reason.strip()]
+    if reasons:
+        first_reason = reasons[0]
+        if len(first_reason) > 140:
+            return first_reason[:137] + "..."
+        return first_reason
+    context = item.get("explanation_context", {}).get("why_it_matters", "")
+    if context:
+        return context.split(". ", 1)[0] + ("." if ". " in context else "")
+    return "Architectural pressure detected in the selected repository."
+
+
+def decision_severity_label(item):
+    impact = item.get("impact_level", "low")
+    if impact == "high":
+        return "High"
+    if impact == "medium":
+        return "Medium"
+    return "Low"
+
+
+def decision_group_key(item):
+    signals = set(item.get("source_signals", []))
+    if "cycle" in signals:
+        return "cycles"
+    if "hotspot" in signals:
+        return "hotspots"
+    if "layer_violation" in signals:
+        return "layer_violations"
+    return "other"
+
+
+def render_decision_cards(report):
+    grouped = {
+        "cycles": [],
+        "hotspots": [],
+        "layer_violations": [],
+        "other": [],
+    }
+    for item in report.get("decisions", [])[:20]:
+        grouped[decision_group_key(item)].append(item)
+
+    group_labels = {
+        "cycles": "Cycles",
+        "hotspots": "Hotspots",
+        "layer_violations": "Layer Violations",
+        "other": "Other Decisions",
+    }
+    sections = []
+    card_index = 0
+
+    for group_name in ("cycles", "hotspots", "layer_violations", "other"):
+        items = grouped[group_name]
+        if not items:
+            continue
+
+        cards = []
+        for item in items[:8]:
+            card_index += 1
+            affected = ", ".join(item.get("affected_files", [])[:4]) or "Repository-wide"
+            details = "\n".join(reason.strip() for reason in item.get("reason", []) if reason and reason.strip())
+            extra_context = item.get("explanation_context", {}).get("why_it_matters", "")
+            if extra_context and extra_context not in details:
+                details = f"{details}\n\n{extra_context}".strip()
+            severity = decision_severity_label(item).lower()
+            cards.append(
+                f"""
+                <article class="glass rounded-xl px-4 py-4" data-decision-card>
+                    <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <h3 class="text-base font-semibold text-slate-100">{escape(item.get("action", "Architecture decision"))}</h3>
+                                <span class="severity-badge severity-{escape(severity)}">{escape(decision_severity_label(item))}</span>
+                            </div>
+                            <p class="mt-2 text-sm leading-6 text-slate-400">{escape(decision_one_line_reason(item))}</p>
+                            <div class="mt-3 break-all text-xs text-slate-500">{escape(affected)}</div>
+                        </div>
+                        <button
+                            type="button"
+                            class="glass-btn shrink-0 rounded-xl px-4 py-2 text-sm font-medium text-slate-200"
+                            data-decision-toggle
+                            aria-expanded="false"
+                            aria-controls="decision-details-{card_index}"
+                        >
+                            Details
+                        </button>
+                    </div>
+                    <div id="decision-details-{card_index}" class="decision-details mt-0 hidden text-sm leading-6 text-slate-500">
+                        <div class="mt-4 whitespace-pre-wrap">{escape(details or "No additional details available.")}</div>
+                    </div>
+                </article>
+                """
+            )
+
+        sections.append(
+            f"""
+            <section class="space-y-3">
+                <div class="text-sm font-medium text-slate-400">{escape(group_labels[group_name])}</div>
+                <div class="space-y-3">{"".join(cards)}</div>
+            </section>
+            """
+        )
+
+    if not sections:
+        return '<div class="text-sm text-slate-500">No architecture decisions generated.</div>'
+    return "\n".join(sections)
+
+
+def decision_card_script():
+    return """
+    <script>
+        document.querySelectorAll('[data-decision-toggle]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const card = button.closest('[data-decision-card]');
+                const details = card.querySelector('.decision-details');
+                const isOpen = details.classList.toggle('hidden') === false;
+                button.setAttribute('aria-expanded', String(isOpen));
+                button.textContent = isOpen ? 'Hide Details' : 'Details';
+            });
+        });
+    </script>
+    """
+
+
+def repository_picker_script():
+    return """
+    <script>
+        const form = document.getElementById('repository-form');
+        const progress = document.getElementById('analysis-progress');
+        const stages = Array.from(document.querySelectorAll('.progress-stage'));
+        const targetInput = document.getElementById('repository-target');
+        const sourceTypeInput = document.getElementById('repository-source-type');
+        const drawer = document.getElementById('folder-drawer');
+        const drawerList = document.getElementById('folder-drawer-list');
+        const drawerPath = document.getElementById('folder-drawer-path');
+        const browseButton = document.getElementById('browse-folders');
+        const analyzeSelectedButton = document.getElementById('analyze-selected-folder');
+        const closeDrawerButton = document.getElementById('close-folder-drawer');
+        const selectedFolderLabel = document.getElementById('selected-folder-label');
+        const selectedPanel = document.getElementById('selected-repository-panel');
+        const selectedName = document.getElementById('selected-repository-name');
+        const manualLocalPath = document.getElementById('manual-local-path');
+        const useManualLocalPath = document.getElementById('use-manual-local-path');
+        const analyzeGithubButton = document.getElementById('analyze-github-button');
+        const githubTarget = document.getElementById('github-target');
+
+        function openFolderDrawer() {
+            drawer.classList.remove('hidden');
+            drawer.classList.add('flex');
+        }
+
+        function closeFolderDrawer() {
+            drawer.classList.add('hidden');
+            drawer.classList.remove('flex');
+        }
+
+        function setSelectedFolder(path) {
+            targetInput.value = path;
+            sourceTypeInput.value = 'local';
+            selectedFolderLabel.textContent = path || 'No local folder selected.';
+            selectedName.textContent = path ? (path.split('/').filter(Boolean).pop() || path) : 'Repository';
+            selectedPanel.classList.toggle('hidden', !path);
+            if (manualLocalPath) {
+                manualLocalPath.value = path || '';
+            }
+        }
+
+        function escapeHtml(value) {
+            return String(value || '')
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#39;');
+        }
+
+        async function loadDirectories(path = '') {
+            const query = path ? `?path=${encodeURIComponent(path)}` : '';
+            const response = await fetch(`/api/browse-directories${query}`);
+            const data = await response.json();
+            if (!response.ok) {
+                drawerList.innerHTML = `<div class="text-sm text-red-300">${data.detail || 'Could not load folders.'}</div>`;
+                return;
+            }
+            drawerPath.textContent = data.parent || 'Quick locations';
+            const rows = [];
+            if (data.can_go_up && data.parent_up) {
+                const parentPath = escapeHtml(data.parent_up);
+                rows.push(`<button type="button" class="folder-entry glass rounded-xl px-4 py-3 text-left text-sm text-slate-200" data-folder-path="${parentPath}">.. Parent folder</button>`);
+            }
+            data.directories.forEach((entry) => {
+                const safePath = escapeHtml(entry.path);
+                const safeName = escapeHtml(entry.name);
+                const selectButton = `<button type="button" class="select-folder glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200" data-folder-path="${safePath}">Select</button>`;
+                rows.push(`
+                    <div class="glass rounded-xl px-4 py-3 text-sm text-slate-200">
+                        <div class="flex items-start justify-between gap-3">
+                            <button type="button" class="folder-entry min-w-0 flex-1 text-left" data-folder-path="${safePath}">
+                                <span class="font-medium text-white">${safeName}</span>
+                                <div class="mt-1 break-all font-mono text-xs text-slate-500">${safePath}</div>
+                            </button>
+                            ${selectButton}
+                        </div>
+                    </div>
+                `);
+            });
+            drawerList.innerHTML = rows.join('') || '<div class="text-sm text-slate-500">No readable folders found.</div>';
+            drawerList.querySelectorAll('.folder-entry').forEach((button) => {
+                button.addEventListener('click', () => {
+                    setSelectedFolder(button.dataset.folderPath);
+                    loadDirectories(button.dataset.folderPath);
+                });
+            });
+            drawerList.querySelectorAll('.select-folder').forEach((button) => {
+                button.addEventListener('click', () => {
+                    setSelectedFolder(button.dataset.folderPath);
+                    closeFolderDrawer();
+                });
+            });
+        }
+
+        browseButton?.addEventListener('click', async () => {
+            openFolderDrawer();
+            await loadDirectories('');
+        });
+
+        closeDrawerButton?.addEventListener('click', closeFolderDrawer);
+        drawer?.addEventListener('click', (event) => {
+            if (event.target === drawer) {
+                closeFolderDrawer();
+            }
+        });
+
+        useManualLocalPath?.addEventListener('click', () => {
+            const path = manualLocalPath.value.trim();
+            if (!path) {
+                return;
+            }
+            setSelectedFolder(path);
+            closeFolderDrawer();
+        });
+
+        function submitSelectedFolder() {
+            if (!targetInput.value) {
+                openFolderDrawer();
+                return;
+            }
+            sourceTypeInput.value = 'local';
+            form.requestSubmit();
+        }
+
+        analyzeSelectedButton?.addEventListener('click', submitSelectedFolder);
+
+        analyzeGithubButton?.addEventListener('click', () => {
+            sourceTypeInput.value = 'github';
+        });
+
+        githubTarget?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                sourceTypeInput.value = 'github';
+            }
+        });
+
+        form.addEventListener('submit', (event) => {
+            const sourceType = sourceTypeInput.value || 'local';
+            if (sourceType === 'github') {
+                const githubValue = document.getElementById('github-target')?.value?.trim();
+                if (!githubValue) {
+                    event.preventDefault();
+                    return;
+                }
+                targetInput.value = githubValue;
+            } else if (!targetInput.value) {
+                event.preventDefault();
+                openFolderDrawer();
+                return;
+            }
+
+            progress.classList.remove('hidden');
+            stages.forEach((stage, index) => {
+                stage.style.borderColor = 'rgba(255,255,255,0.10)';
+                stage.style.color = 'rgb(203,213,225)';
+                window.setTimeout(() => {
+                    stage.style.borderColor = 'rgba(226,232,240,0.28)';
+                    stage.style.color = 'white';
+                }, index * 420);
+            });
+        });
+    </script>
+    """
+
+
+@app.get("/api/browse-directories")
+def browse_directories(path: str = ""):
+    try:
+        return list_browsable_directories(path or None)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.get("/toggle-pin")
+def pin_repository(path: str):
+    entry = toggle_repository_pin(resolve_repository_path(path))
+    if not entry:
+        return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url=f"/dashboard?path={quote(entry['path'])}", status_code=303)
+
+
+@app.get("/load-repository", response_class=HTMLResponse)
+def load_repository(source_type: str, target: str):
+    try:
+        if source_type == "local":
+            entry = register_local_repository(target)
+        elif source_type == "github":
+            entry = register_github_repository(target)
+        else:
+            raise ValueError("Choose either Local Folder or GitHub Repository.")
+    except Exception as exc:
+        return repository_error_page("Repository could not be loaded", str(exc), target)
+
+    return RedirectResponse(url=f"/dashboard?path={quote(entry['path'])}", status_code=303)
+
+
+@app.get("/", response_class=HTMLResponse)
+def root():
+    default_path = default_repository_path()
+    encoded_path = quote(default_path)
+    pinned = get_pinned_repositories()
+    recent = [item for item in get_recent_repositories() if not item.get("pinned")]
+    pinned_html = render_home_repository_cards(pinned, "Pin repositories you use often to keep them here.", favorite=True)
+    recent_html = render_home_repository_cards(recent, "Analyze a repository to see it here.")
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>ADRE</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path)}
+        <main class="mx-auto max-w-6xl px-6 py-12">
+            <section class="mx-auto max-w-4xl text-center">
+                <p class="mb-4 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
+                <h1 class="text-4xl font-semibold tracking-tight text-white md:text-6xl">
+                    Understand architecture risk across software repositories.
+                </h1>
+                <p class="mx-auto mt-6 max-w-3xl text-lg leading-8 text-slate-400">
+                    Understand architecture, dependencies, drift, hotspots, and technical risk across software repositories.
+                </p>
+            </section>
+
+            <section class="mx-auto mt-10 max-w-4xl glass glass-card p-6 md:p-8">
+                <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                    <div>
+                        <h2 class="text-2xl font-semibold tracking-tight text-white">Analyze Repository</h2>
+                        <p class="mt-2 text-sm leading-6 text-slate-400">
+                            Select a local project or analyze a GitHub repository.
+                        </p>
+                    </div>
+                    <div class="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-500">Existing analysis engine</div>
+                </div>
+
+                <form id="repository-form" action="/load-repository" method="get" class="mt-6 space-y-5">
+                    <input type="hidden" name="source_type" id="repository-source-type" value="local">
+                    <input type="hidden" name="target" id="repository-target" value="">
+
+                    <div class="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
+                        <section class="glass rounded-2xl p-5">
+                            <div class="text-sm font-medium text-slate-300">Local Repository</div>
+                            <p class="mt-2 text-sm leading-6 text-slate-500">Recommended for repositories already on this machine.</p>
+                            <button type="button" id="browse-folders" class="source-btn glass-btn mt-5 w-full rounded-xl px-5 py-4 text-base font-semibold">
+                                Select Local Repository
+                            </button>
+
+                            <div id="selected-repository-panel" class="mt-5 hidden rounded-2xl border border-emerald-300/15 bg-emerald-950/10 p-4">
+                                <div class="text-sm font-semibold text-emerald-200">✓ Repository Selected</div>
+                                <div id="selected-repository-name" class="mt-2 text-lg font-semibold text-white">Repository</div>
+                                <div id="selected-folder-label" class="mt-1 break-all font-mono text-xs text-slate-400"></div>
+                                <button type="button" id="analyze-selected-folder" class="glass-btn mt-4 rounded-xl px-4 py-3 text-sm font-semibold text-slate-100">
+                                    Analyze Repository
+                                </button>
+                            </div>
+                        </section>
+
+                        <section class="glass rounded-2xl p-5">
+                            <div class="text-sm font-medium text-slate-300">GitHub Repository</div>
+                            <p class="mt-2 text-sm leading-6 text-slate-500">Paste a public GitHub repository URL.</p>
+                            <input
+                                id="github-target"
+                                placeholder="https://github.com/user/repo"
+                                class="mt-5 w-full rounded-xl border border-white/10 bg-black/25 px-4 py-3 font-mono text-sm text-slate-100 outline-none transition focus:border-white/20"
+                            >
+                            <button type="submit" id="analyze-github-button" class="glass-btn mt-3 w-full rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                                Analyze GitHub Repository
+                            </button>
+                        </section>
+                    </div>
+                </form>
+            </section>
+
+            <section id="analysis-progress" class="mx-auto mt-5 hidden max-w-4xl glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">Analysis Progress</div>
+                <div class="mt-4 grid gap-3 text-sm text-slate-300 md:grid-cols-5">
+                    <div class="progress-stage glass rounded-xl px-4 py-3">Loading repository</div>
+                    <div class="progress-stage glass rounded-xl px-4 py-3">Building dependency graph</div>
+                    <div class="progress-stage glass rounded-xl px-4 py-3">Running architecture analysis</div>
+                    <div class="progress-stage glass rounded-xl px-4 py-3">Calculating intelligence reports</div>
+                    <div class="progress-stage glass rounded-xl px-4 py-3">Rendering dashboard</div>
+                </div>
+            </section>
+
+            <div id="folder-drawer" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 px-4 py-8 backdrop-blur-sm">
+                <div class="glass glass-card max-h-[86vh] w-full max-w-3xl overflow-hidden p-5">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <div class="text-sm font-medium text-slate-300">Select Local Repository</div>
+                            <div id="folder-drawer-path" class="mt-2 break-all font-mono text-xs text-slate-500">Quick locations</div>
+                        </div>
+                        <button type="button" id="close-folder-drawer" class="glass-btn rounded-xl px-3 py-2 text-sm text-slate-200">Close</button>
+                    </div>
+                    <div class="mt-4 grid gap-3 md:grid-cols-[1fr_auto]">
+                        <input
+                            id="manual-local-path"
+                            placeholder="~/projects/my-app"
+                            class="rounded-xl border border-white/10 bg-black/25 px-4 py-3 font-mono text-sm text-slate-100 outline-none transition focus:border-white/20"
+                        >
+                        <button type="button" id="use-manual-local-path" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                            Use Path
+                        </button>
+                    </div>
+                    <div id="folder-drawer-list" class="mt-4 max-h-[48vh] space-y-2 overflow-y-auto"></div>
+                </div>
+            </div>
+
+            <section class="mx-auto mt-10 max-w-5xl">
+                <div class="mb-4 flex items-center justify-between gap-4">
+                    <h2 class="text-xl font-semibold text-white">Pinned Repositories</h2>
+                    <div class="text-sm text-slate-500">Favorites stay at the top.</div>
+                </div>
+                <div class="grid gap-3">{pinned_html}</div>
+            </section>
+
+            <section class="mx-auto mt-8 max-w-5xl">
+                <div class="mb-4 flex items-center justify-between gap-4">
+                    <h2 class="text-xl font-semibold text-white">Recent Repositories</h2>
+                    <div class="text-sm text-slate-500">Previously analyzed projects.</div>
+                </div>
+                <div class="grid gap-3">{recent_html}</div>
+            </section>
+        </main>
+        {repository_picker_script()}
+    </body>
+    </html>
+    """
+
+
+@app.get("/scan-structure")
+def scan_structure(path: str = ""):
+    project_root = resolve_repository_path(path) if path else default_repository_path()
+    return scan_project_structure(project_root)
+
+
+@app.get("/analyze-drift")
+def analyze_drift(path: str = ""):
+    project_root = resolve_repository_path(path) if path else default_repository_path()
+    return analyze_project_drift(project_root)
+
+
+@app.get("/dependency-graph")
+def dependency_graph(path: str = ""):
+    project_root = resolve_repository_path(path) if path else default_repository_path()
+    graph = build_dependency_graph(project_root)
+    return {
+        "project_root": project_root,
+        "dependency_graph": graph
+    }
+
+
+@app.get("/analyze-architecture")
+def analyze_architecture(path: str = "", select: str = ""):
+    project_root = resolve_repository_path(path) if path else default_repository_path()
+    analysis = analyze_project_architecture(project_root, selected_paths=parse_select_query(select))
+    save_architecture_snapshot(analysis)
+    severity_counts = analysis["severity_counts"]
+    display_score = analysis["score"]
+
+    return {
+        "score": display_score,
+        "raw_score": analysis["score"],
+        "summary": {
+            "total_issues": len(analysis["issues"]),
+            "critical_severity": severity_counts["critical"],
+            "high_severity": severity_counts["high"],
+            "medium_severity": severity_counts["medium"],
+            "low_severity": severity_counts["low"],
+            "cycle_count": len(analysis["cycles"]),
+            "indirect_dependency_count": len(analysis["indirect_dependencies"]),
+            "hotspot_count": len(analysis["hotspot_files"])
+        },
+        "issues": analysis["issues"],
+        "findings": analysis.get("findings", []),
+        "scope": analysis.get("scope"),
+        "established_pattern": analysis.get("established_pattern"),
+        "architecture_type": analysis.get("architecture_type"),
+        "incremental": analysis.get("incremental"),
+        "architecture": {
+            "classification": (analysis.get("architecture") or {}).get("classification"),
+            "enough_structure": (analysis.get("architecture") or {}).get("enough_structure"),
+            "confidence": (analysis.get("architecture") or {}).get("confidence"),
+            "summary_path": (analysis.get("architecture") or {}).get("summary_path"),
+            "layers": [
+                {
+                    "name": layer.get("name"),
+                    "role": layer.get("role"),
+                    "confidence": layer.get("confidence"),
+                    "classification": layer.get("classification"),
+                }
+                for layer in (analysis.get("architecture") or {}).get("layers") or []
+                if layer.get("role") != "unknown"
+            ],
+            "patterns": [
+                {
+                    "name": pattern.get("name"),
+                    "classification": pattern.get("classification"),
+                    "confidence": pattern.get("confidence"),
+                }
+                for pattern in (analysis.get("architecture") or {}).get("patterns") or []
+            ],
+        },
+        "cycles": analysis["cycles"],
+        "indirect_dependencies": analysis["indirect_dependencies"],
+        "hotspot_files": analysis["hotspot_files"],
+        "architecture_risk_model": analysis["risk_scores"],
+        "priority_issues": analysis["priority_issues"],
+        "file_risk_ranking": analysis["file_risk_ranking"],
+        "refactor_recommendations": analysis["refactor_recommendations"],
+        "dependency_graph": analysis["dependency_graph"]
+    }
+
+
+@app.get("/architecture-report")
+def architecture_report(path: str = ""):
+    project_root = resolve_repository_path(path) if path else default_repository_path()
+    analysis = analyze_project_architecture(project_root)
+    return build_architecture_report(analysis)
+
+
+@app.get("/architecture-history")
+def architecture_history():
+    return build_architecture_history()
+
+
+@app.get("/compare-snapshots")
+def compare_snapshots(file1: str, file2: str):
+    before = load_snapshot_file(file1)
+    after = load_snapshot_file(file2)
+    before["file"] = os.path.basename(file1)
+    after["file"] = os.path.basename(file2)
+    return compare_snapshot_data(before, after)
+
+
+@app.get("/decisions", response_class=HTMLResponse)
+def decisions(path: str):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+
+    try:
+        report = generate_architecture_decisions(project_path)
+        explanation = generate_architecture_explanation(project_path)
+        report = attach_explanation_context_to_decisions(report, explanation)
+    except Exception as exc:
+        safe_error = escape(str(exc))
+        return f"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Architecture Decisions</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+            {liquid_glass_styles()}
+        </head>
+        <body class="app-bg min-h-screen text-slate-100 antialiased">
+            {product_nav(encoded_path, repo_context)}
+            <main class="mx-auto max-w-6xl px-6 py-10">
+                <section class="glass glass-card p-6">
+                    <p class="text-sm font-medium uppercase tracking-wide text-white/60">Architecture Decisions</p>
+                    <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">Decision report unavailable</h1>
+                    <p class="mt-4 text-sm leading-6 text-slate-400">The decision engine could not aggregate this project.</p>
+                    <div class="mt-4 glass rounded-xl px-4 py-3 text-sm text-slate-300">{safe_error}</div>
+                </section>
+            </main>
+        </body>
+        </html>
+        """
+
+    summary = report.get("executive_summary", {})
+    health = summary.get("current_architecture_health", {})
+    impact = report.get("impact_overview", {})
+    decisions_html = render_decision_cards(report)
+    has_structural_issues = any(
+        decision_group_key(item) in {"cycles", "layer_violations"}
+        for item in report.get("decisions", [])
+    )
+    health_score = min(int(health.get("score", 0)), 99) if has_structural_issues else int(health.get("score", 0))
+
+    risks_html = "\n".join(
+        f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(risk)}</div>'
+        for risk in report.get("key_risks", [])[:4]
+    ) or '<div class="text-sm text-slate-500">No systemic risks detected.</div>'
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Architecture Decisions</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+        <style>
+            .decision-details.hidden {{ display: none; }}
+        </style>
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-6xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture decision engine</p>
+                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Decisions</h1>
+                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                            Open dashboard
+                        </a>
+                        <a href="/explore?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                            Explore architecture
+                        </a>
+                    </div>
+                </div>
+            </header>
+
+            <section class="grid gap-4 md:grid-cols-4">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Architecture Health</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{health_score}/100</div>
+                    <p class="mt-3 text-sm text-slate-500">{escape(str(health.get("architecture_type", "unknown")))}</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Stability</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{health.get("stability_score", 0)}/100</div>
+                    <p class="mt-3 text-sm text-slate-500">Governance stability signal.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Trajectory</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(summary.get("overall_trajectory", "stable"))}</div>
+                    <p class="mt-3 text-sm text-slate-500">Architecture movement over time.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">High Impact</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{impact.get("high", 0)}</div>
+                    <p class="mt-3 text-sm text-slate-500">Grouped by cycles, hotspots, and layer violations.</p>
+                </div>
+            </section>
+
+            <section class="mt-6 glass glass-card p-5">
+                <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <div class="text-sm font-medium text-slate-400">Decision Cards</div>
+                        <p class="mt-2 text-sm text-slate-500">Each card shows the title, severity, affected files, and one-line reason. Long explanations stay collapsed until expanded.</p>
+                    </div>
+                    <div class="text-xs text-slate-500">Main weakness: {escape(str(summary.get("main_structural_weakness", "unknown")))}</div>
+                </div>
+                <div class="mt-5 space-y-6">{decisions_html}</div>
+            </section>
+
+            <section class="mt-6 glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">Key Risks</div>
+                <div class="mt-4 space-y-3">{risks_html}</div>
+            </section>
+        </main>
+        {decision_card_script()}
+    </body>
+    </html>
+    """
+
+
+@app.get("/explore", response_class=HTMLResponse)
+def explore(path: str):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+
+    try:
+        explanation = generate_architecture_explanation(project_path)
+    except Exception as exc:
+        safe_error = escape(str(exc))
+        return f"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Architecture Explorer</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+            {liquid_glass_styles()}
+        </head>
+        <body class="app-bg min-h-screen text-slate-100 antialiased">
+            {product_nav(encoded_path, repo_context)}
+            <main class="mx-auto max-w-4xl px-6 py-10">
+                <section class="glass glass-card p-6">
+                    <p class="text-sm font-medium uppercase tracking-wide text-white/60">Architecture Explorer</p>
+                    <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">Explanation unavailable</h1>
+                    <p class="mt-4 text-sm leading-6 text-slate-400">The explainer could not interpret this project.</p>
+                    <div class="mt-4 glass rounded-xl px-4 py-3 text-sm text-slate-300">{safe_error}</div>
+                </section>
+            </main>
+        </body>
+        </html>
+        """
+
+    patterns_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-4">
+            <div class="font-semibold text-slate-100">{escape(item["name"])}</div>
+            <div class="mt-2 text-sm leading-6 text-slate-400">{escape(item["explanation"])}</div>
+        </div>
+        """
+        for item in explanation.get("core_patterns", [])
+    ) or '<div class="text-sm text-slate-500">No dominant architecture patterns detected.</div>'
+
+    subsystems_html = "\n".join(
+        f"""
+        <article class="glass rounded-xl px-5 py-5">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div>
+                    <h3 class="text-lg font-semibold text-white">{escape(item["subsystem"])}/</h3>
+                    <p class="mt-1 text-sm text-slate-500">{escape(item["role"])}</p>
+                </div>
+                <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
+                    {escape(item["risk_level"])} risk
+                </div>
+            </div>
+            <p class="mt-4 text-sm leading-7 text-slate-300">{escape(item["story"])}</p>
+            <div class="mt-4 grid gap-2 text-xs text-slate-400 sm:grid-cols-4">
+                <div class="glass rounded-xl px-3 py-2">Files: {item["file_count"]}</div>
+                <div class="glass rounded-xl px-3 py-2">Issues: {item["issue_count"]}</div>
+                <div class="glass rounded-xl px-3 py-2">Cycles: {item["cycle_participants"]}</div>
+                <div class="glass rounded-xl px-3 py-2">Hotspots: {item["hotspots"]}</div>
+            </div>
+        </article>
+        """
+        for item in explanation.get("key_subsystems", [])
+    ) or '<div class="text-sm text-slate-500">No subsystem stories available.</div>'
+
+    coupling_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-4">
+            <div class="text-xs uppercase tracking-wide text-slate-500">{escape(item["type"])}</div>
+            <div class="mt-2 text-sm leading-6 text-slate-300">{escape(item["explanation"])}</div>
+        </div>
+        """
+        for item in explanation.get("coupling_explanation", [])
+    ) or '<div class="text-sm text-slate-500">No coupling narrative available.</div>'
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Architecture Explorer</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-4xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture explainability</p>
+                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Explorer</h1>
+                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                    </div>
+                    <a href="/decisions?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                        View decisions
+                    </a>
+                </div>
+            </header>
+
+            <section class="glass glass-card p-6">
+                <p class="text-sm font-medium text-slate-400">System Overview</p>
+                <p class="mt-4 text-lg leading-8 text-slate-200">{escape(explanation["architecture_summary"])}</p>
+            </section>
+
+            <section class="mt-6 grid gap-4 md:grid-cols-2">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Detected Patterns</div>
+                    <div class="mt-4 space-y-3">{patterns_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Dependency Narrative</div>
+                    <p class="mt-4 text-sm leading-7 text-slate-300">{escape(explanation.get("dependency_narrative", ""))}</p>
+                    <div class="mt-4 space-y-3">{coupling_html}</div>
+                </div>
+            </section>
+
+            <section class="mt-6 glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">Subsystem Stories</div>
+                <div class="mt-4 space-y-4">{subsystems_html}</div>
+            </section>
+
+            <section class="mt-6 glass glass-card p-6">
+                <p class="text-sm font-medium text-slate-400">Risk Narrative</p>
+                <p class="mt-4 text-lg leading-8 text-slate-200">{escape(explanation.get("risk_narrative", ""))}</p>
+            </section>
+        </main>
+    </body>
+    </html>
+    """
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(path: str, select: str = ""):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    selected_paths = parse_select_query(select)
+    analysis = analyze_project_architecture(project_path, selected_paths=selected_paths)
+    display_score = analysis["score"]
+    severity_counts = analysis["severity_counts"]
+    total_issues = len(analysis["issues"])
+    cycle_count = len(analysis["cycles"])
+    hotspot_count = len(analysis["hotspot_files"])
+    encoded_path = quote(project_path)
+    top_risks = analysis.get("file_risk_ranking", [])[:5]
+    recommendations = analysis.get("refactor_recommendations", [])[:5]
+    issue_cards_html = render_issue_cards(project_path, analysis.get("issues", []))
+    saved_baseline_path = resolve_baseline_path(project_path)
+    baseline_saved = os.path.isfile(saved_baseline_path)
+    saved_summary = ""
+    if baseline_saved:
+        try:
+            saved = load_architecture_baseline(saved_baseline_path)
+            saved_summary = saved.get("summary_path") or saved.get("architecture_type") or ""
+        except (OSError, ValueError, json.JSONDecodeError):
+            saved_summary = ""
+    scope_html = render_scope_panel(analysis.get("scope"), encoded_path, select_value=select)
+    architecture_html = render_architecture_panel(
+        analysis.get("architecture"),
+        encoded_path,
+        select_value=select,
+        baseline_saved=baseline_saved,
+        saved_summary=saved_summary,
+    )
+
+    if top_risks:
+        top_risks_html = "\n".join(
+            f"""
+            <div class="glass rounded-xl px-4 py-3">
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
+                        <div class="mt-1 text-xs text-slate-500">{escape(", ".join(item.get("reasons", [])))}</div>
+                    </div>
+                    <div class="text-lg font-semibold text-white">{item["risk_score"]}</div>
+                </div>
+            </div>
+            """
+            for item in top_risks
+        )
+    else:
+        top_risks_html = '<div class="text-sm text-slate-500">No high-leverage file risks detected.</div>'
+
+    if recommendations:
+        recommendations_html = "\n".join(
+            f"""
+            <div class="glass rounded-xl px-4 py-4">
+                <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                    <div>
+                        <div class="font-semibold text-slate-100">{escape(item["title"])}</div>
+                        <div class="mt-2 text-sm leading-6 text-slate-500">{escape(item["expected_benefit"])}</div>
+                    </div>
+                    <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">Impact: {escape(item.get("impact", "medium").title())}</div>
+                </div>
+            </div>
+            """
+            for item in recommendations
+        )
+    else:
+        recommendations_html = '<div class="text-sm text-slate-500">No immediate refactor recommendations generated.</div>'
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>ADRE Dashboard</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-6xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
+                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Dashboard</h1>
+                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                    </div>
+                    <div class="flex flex-wrap gap-3">
+                        {liquid_action_button("Run Architecture Scan", f"/analyze-architecture?path={encoded_path}")}
+                        {liquid_action_button("Generate Report", f"/architecture-report?path={encoded_path}")}
+                        <a href="/graph?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                            View dependency graph
+                        </a>
+                    </div>
+                </div>
+            </header>
+
+            <section class="glass glass-card mb-6 p-5">
+                <div class="grid gap-3 md:grid-cols-4">
+                    <div>
+                        <div class="text-xs uppercase tracking-wide text-slate-500">Repository</div>
+                        <div class="mt-1 break-all font-semibold text-slate-100">{escape(repo_context.get("name", "Repository"))}</div>
+                    </div>
+                    <div>
+                        <div class="text-xs uppercase tracking-wide text-slate-500">Source Type</div>
+                        <div class="mt-1 font-semibold text-slate-100">{escape(repo_context.get("source_type", "local"))}</div>
+                    </div>
+                    <div>
+                        <div class="text-xs uppercase tracking-wide text-slate-500">Last Analysis</div>
+                        <div class="mt-1 font-semibold text-slate-100">{escape(repo_context.get("last_analyzed") or "not tracked")}</div>
+                    </div>
+                    <div>
+                        <div class="text-xs uppercase tracking-wide text-slate-500">Resolved Path</div>
+                        <div class="mt-1 break-all font-mono text-xs text-slate-400">{escape(repo_context.get("path", project_path))}</div>
+                    </div>
+                </div>
+            </section>
+
+            {scope_html}
+
+            {architecture_html}
+
+            <section class="glass glass-card mb-6 p-6">
+                <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div>
+                        <p class="text-sm font-medium text-white/65">Architecture Score</p>
+                        <div class="mt-2 text-6xl font-bold tracking-tight text-white">{display_score}<span class="text-2xl text-slate-400">/100</span></div>
+                    </div>
+                    <div class="grid gap-3 text-sm text-slate-300 sm:grid-cols-2">
+                        <div class="glass rounded-xl px-4 py-3">
+                            <div class="text-slate-500">Architecture type</div>
+                            <div class="mt-1 font-semibold text-slate-100">{escape(str(analysis.get("architecture_type", "unknown")))}</div>
+                            <div class="mt-2 font-mono text-xs text-slate-400">{escape(analysis.get("established_pattern") or "pattern inferred from dependencies")}</div>
+                        </div>
+                        <div class="glass rounded-xl px-4 py-3">
+                            <div class="text-slate-500">Confidence</div>
+                            <div class="mt-1 font-semibold text-slate-100">{analysis.get("architecture_confidence", 0):.2f}</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Issues</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{total_issues}</div>
+                    <div class="mt-4 grid grid-cols-2 gap-2 text-sm">
+                        <div class="glass rounded-lg px-3 py-2 text-red-200">Critical: {severity_counts["critical"]}</div>
+                        <div class="glass rounded-lg px-3 py-2 text-orange-200">High: {severity_counts["high"]}</div>
+                        <div class="glass rounded-lg px-3 py-2 text-amber-200">Medium: {severity_counts["medium"]}</div>
+                        <div class="glass rounded-lg px-3 py-2 text-slate-200">Low: {severity_counts["low"]}</div>
+                    </div>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Cycles</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{cycle_count}</div>
+                    <p class="mt-3 text-sm text-slate-500">Circular dependency paths detected in the resolved graph.</p>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Hotspots</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{hotspot_count}</div>
+                    <p class="mt-3 text-sm text-slate-500">Files with the most inbound dependency pressure.</p>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Drift</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">Tracked</div>
+                    <p class="mt-3 text-sm text-slate-500">Architecture snapshots and history are available through the drift timeline.</p>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">PR Risk</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">Ready</div>
+                    <p class="mt-3 text-sm text-slate-500">Pull request checks can flag cycles, score drops, and structural regressions.</p>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Severity mix</div>
+                    <div class="mt-4 space-y-2">
+                        <div class="flex items-center justify-between text-sm"><span class="text-red-300">Critical</span><span>{severity_counts["critical"]}</span></div>
+                        <div class="flex items-center justify-between text-sm"><span class="text-orange-300">High</span><span>{severity_counts["high"]}</span></div>
+                        <div class="flex items-center justify-between text-sm"><span class="text-amber-300">Medium</span><span>{severity_counts["medium"]}</span></div>
+                        <div class="flex items-center justify-between text-sm"><span class="text-slate-300">Low</span><span>{severity_counts["low"]}</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="mt-6 glass glass-card p-5">
+                <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <div class="text-sm font-medium text-slate-400">Issue Inspection</div>
+                        <p class="mt-2 text-sm leading-6 text-slate-500">
+                            Verify each finding against evidence and source. Inferred conclusions are labeled separately from proven graph facts.
+                        </p>
+                    </div>
+                    <div class="text-xs text-slate-500">Code previews stay collapsed by default.</div>
+                </div>
+                <div class="mt-5 space-y-4">
+                    {issue_cards_html}
+                </div>
+            </section>
+
+            <section class="mt-6 grid gap-4 lg:grid-cols-2">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Top Risks</div>
+                    <div class="mt-4 space-y-3">
+                        {top_risks_html}
+                    </div>
+                </div>
+
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Recommended Refactors</div>
+                    <div class="mt-4 space-y-3">
+                        {recommendations_html}
+                    </div>
+                </div>
+            </section>
+        </main>
+        {issue_card_script()}
+    </body>
+    </html>
+    """
+
+
+@app.get("/save-baseline")
+def save_baseline(path: str, select: str = ""):
+    project_path = resolve_repository_path(path)
+    ensure_repository_context(project_path)
+    selected_paths = parse_select_query(select)
+    analysis = analyze_project_architecture(project_path, selected_paths=selected_paths)
+    baseline = analysis.get("architecture")
+    if not baseline:
+        return HTMLResponse("Analysis did not produce an architecture baseline.", status_code=500)
+    save_architecture_baseline(baseline)
+    encoded_path = quote(project_path)
+    extra = "&select={0}".format(quote(select)) if select else ""
+    return RedirectResponse("/dashboard?path={0}{1}".format(encoded_path, extra), status_code=303)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_against_baseline(path: str, select: str = ""):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+    extra = "&select={0}".format(quote(select)) if select else ""
+    baseline_path = resolve_baseline_path(project_path)
+    if not os.path.isfile(baseline_path):
+        return HTMLResponse(
+            """
+            <!doctype html>
+            <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Architecture Review</title>
+                <script src="https://cdn.tailwindcss.com"></script>
+                {styles}
+            </head>
+            <body class="app-bg min-h-screen text-slate-100 antialiased">
+                {nav}
+                <main class="mx-auto max-w-3xl px-6 py-10">
+                    <h1 class="text-3xl font-semibold text-white">No baseline saved</h1>
+                    <p class="mt-4 text-sm leading-6 text-slate-400">
+                        Save an architecture baseline before reviewing this repository against it.
+                    </p>
+                    <div class="mt-6 flex flex-wrap gap-3">
+                        <a href="/save-baseline?path={encoded}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Save baseline</a>
+                        <a href="/dashboard?path={encoded}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
+                    </div>
+                </main>
+            </body>
+            </html>
+            """.format(
+                styles=liquid_glass_styles(),
+                nav=product_nav(encoded_path, repo_context),
+                encoded=encoded_path,
+                extra=extra,
+            ),
+            status_code=404,
+        )
+
+    try:
+        baseline = load_architecture_baseline(baseline_path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return HTMLResponse("Could not load baseline: {0}".format(escape(str(exc))), status_code=400)
+
+    selected_paths = parse_select_query(select)
+    analysis = analyze_project_architecture(project_path, selected_paths=selected_paths)
+    comparison = compare_to_baseline(baseline, analysis)
+    drift = comparison.get("drift") or []
+    issue_cards_html = render_issue_cards(project_path, drift)
+    architecture_html = render_architecture_panel(analysis.get("architecture"), encoded_path, select_value=select)
+    if drift:
+        verdict = "{0} architectural drift finding(s) versus the saved baseline.".format(len(drift))
+    else:
+        verdict = "No architectural drift versus the saved baseline."
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Architecture Review</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-6xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Review</h1>
+                <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">{escape(verdict)}</p>
+                <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">{escape(comparison.get("summary") or "")}</p>
+                <p class="mt-2 text-xs text-slate-500">
+                    What architecture exists: {escape(comparison.get("baseline_summary_path") or "insufficient structure")}
+                    · What the current tree looks like: {escape(comparison.get("current_summary_path") or "insufficient structure")}
+                </p>
+                <p class="mt-2 text-xs text-slate-500">
+                    This review uses the accepted ArchitectureBaseline. It does not enforce MVC, Clean Architecture, or any other preferred style.
+                </p>
+                <div class="mt-5 flex flex-wrap gap-3">
+                    <a href="/dashboard?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to dashboard</a>
+                    <a href="/save-baseline?path={encoded_path}{extra}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Update baseline</a>
+                </div>
+            </header>
+            {architecture_html}
+            <section class="glass glass-card p-5">
+                <div class="text-sm font-medium text-slate-400">Drift findings</div>
+                <div class="mt-5 space-y-4">
+                    {issue_cards_html}
+                </div>
+            </section>
+        </main>
+        {issue_card_script()}
+    </body>
+    </html>
+    """
+
+
+@app.get("/evolution", response_class=HTMLResponse)
+def evolution(path: str):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+
+    try:
+        snapshots = extract_git_snapshots(project_path)
+        evolution_report = analyze_architecture_evolution(snapshots)
+    except Exception as exc:
+        safe_error = escape(str(exc))
+        return f"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Architecture Evolution</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+            {liquid_glass_styles()}
+        </head>
+        <body class="app-bg min-h-screen text-slate-100 antialiased">
+            {product_nav(encoded_path, repo_context)}
+            <main class="mx-auto max-w-6xl px-6 py-10">
+                <section class="glass glass-card p-6">
+                    <p class="text-sm font-medium uppercase tracking-wide text-white/60">Architecture Evolution</p>
+                    <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">Git history unavailable</h1>
+                    <p class="mt-4 text-sm leading-6 text-slate-400">
+                        Evolution intelligence requires a git repository with commit history.
+                    </p>
+                    <div class="mt-4 glass rounded-xl px-4 py-3 text-sm text-slate-300">{safe_error}</div>
+                </section>
+            </main>
+        </body>
+        </html>
+        """
+
+    timeline = evolution_report.get("architecture_timeline", [])
+    drift_events = evolution_report.get("drift_events", [])[:10]
+    repeat_offenders = evolution_report.get("repeat_offenders", [])[:10]
+    subsystem_health = evolution_report.get("subsystem_health", {})
+    root_causes = evolution_report.get("root_causes", [])
+
+    if timeline:
+        first_score = timeline[0]["architecture_score"]
+        last_score = timeline[-1]["architecture_score"]
+        score_delta = last_score - first_score
+    else:
+        first_score = 0
+        last_score = 0
+        score_delta = 0
+
+    timeline_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <div class="font-semibold text-slate-100">{escape((item.get("commit") or "unknown")[:12])}</div>
+                    <div class="mt-1 text-xs text-slate-500">{escape(str(item.get("timestamp") or ""))}</div>
+                </div>
+                <div class="text-right">
+                    <div class="font-semibold text-white">{item["architecture_score"]}/100</div>
+                    <div class="mt-1 text-xs text-slate-500">
+                        {item["issue_count"]} issues · {item["cycle_count"]} cycles · {item["hotspot_count"]} hotspots
+                    </div>
+                </div>
+            </div>
+        </div>
+        """
+        for item in timeline[-8:]
+    ) or '<div class="text-sm text-slate-500">No git architecture timeline available.</div>'
+
+    drift_events_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div>
+                    <div class="font-semibold text-slate-100">{escape(event["event"].title())}</div>
+                    <div class="mt-1 text-sm text-slate-500">{escape(event.get("details", ""))}</div>
+                </div>
+                <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
+                    {escape(event["severity"])} · {escape((event.get("commit") or "unknown")[:12])}
+                </div>
+            </div>
+        </div>
+        """
+        for event in drift_events
+    ) or '<div class="text-sm text-slate-500">No major drift events detected.</div>'
+
+    offenders_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
+                    <div class="mt-1 text-xs text-slate-500">{escape(", ".join(item.get("reasons", [])))}</div>
+                </div>
+                <div class="text-lg font-semibold text-white">{item["offender_score"]}</div>
+            </div>
+        </div>
+        """
+        for item in repeat_offenders
+    ) or '<div class="text-sm text-slate-500">No repeat architecture offenders detected.</div>'
+
+    subsystem_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="font-semibold text-slate-100">{escape(subsystem)}</div>
+                    <div class="mt-1 text-xs text-slate-500">
+                        issues {data["issue_growth"]:+} · dependencies {data["dependency_growth"]:+} · cycles {data["cycle_involvement"]}
+                    </div>
+                </div>
+                <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">{escape(data["trend"])}</div>
+            </div>
+        </div>
+        """
+        for subsystem, data in sorted(
+            subsystem_health.items(),
+            key=lambda item: (-item[1].get("risk_delta", 0), item[0]),
+        )[:8]
+    ) or '<div class="text-sm text-slate-500">No subsystem health data available.</div>'
+
+    root_causes_html = "\n".join(
+        f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(insight)}</div>'
+        for insight in root_causes
+    ) or '<div class="text-sm text-slate-500">No root cause signal detected.</div>'
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Architecture Evolution</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-6xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture observability</p>
+                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Evolution</h1>
+                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                    </div>
+                    <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                        Current dashboard
+                    </a>
+                </div>
+            </header>
+
+            <section class="grid gap-4 md:grid-cols-3">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Trend</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(evolution_report["trend"])}</div>
+                    <p class="mt-3 text-sm text-slate-500">Architecture score changed {score_delta:+} points across analyzed history.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Stability Score</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{evolution_report["stability_score"]}/100</div>
+                    <p class="mt-3 text-sm text-slate-500">Higher stability means fewer large architectural swings between commits.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Score Range</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{first_score} → {last_score}</div>
+                    <p class="mt-3 text-sm text-slate-500">{len(timeline)} commits analyzed.</p>
+                </div>
+            </section>
+
+            <section class="mt-6 grid gap-4 lg:grid-cols-2">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Score Trend</div>
+                    <div class="mt-4 space-y-3">{timeline_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Drift Events</div>
+                    <div class="mt-4 space-y-3">{drift_events_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Repeat Offenders</div>
+                    <div class="mt-4 space-y-3">{offenders_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Subsystem Health</div>
+                    <div class="mt-4 space-y-3">{subsystem_html}</div>
+                </div>
+            </section>
+
+            <section class="glass glass-card mt-6 p-5">
+                <div class="text-sm font-medium text-slate-400">Root Cause Signals</div>
+                <div class="mt-4 grid gap-3 md:grid-cols-2">{root_causes_html}</div>
+            </section>
+        </main>
+    </body>
+    </html>
+    """
+
+
+@app.get("/stability", response_class=HTMLResponse)
+def stability(path: str):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+
+    try:
+        stability_report = analyze_architecture_stability(project_path)
+    except Exception as exc:
+        safe_error = escape(str(exc))
+        return f"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Architecture Stability</title>
+            <script src="https://cdn.tailwindcss.com"></script>
+            {liquid_glass_styles()}
+        </head>
+        <body class="app-bg min-h-screen text-slate-100 antialiased">
+            {product_nav(encoded_path, repo_context)}
+            <main class="mx-auto max-w-6xl px-6 py-10">
+                <section class="glass glass-card p-6">
+                    <p class="text-sm font-medium uppercase tracking-wide text-white/60">Architecture Stability</p>
+                    <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">Git history unavailable</h1>
+                    <p class="mt-4 text-sm leading-6 text-slate-400">
+                        Stability intelligence requires a git repository with commit history.
+                    </p>
+                    <div class="mt-4 glass rounded-xl px-4 py-3 text-sm text-slate-300">{safe_error}</div>
+                </section>
+            </main>
+        </body>
+        </html>
+        """
+
+    volatile_files = stability_report.get("volatile_files", [])[:10]
+    fragile_subsystems = stability_report.get("fragile_subsystems", [])[:8]
+    blast_radius = stability_report.get("blast_radius_ranking", [])[:10]
+    governance_insights = stability_report.get("governance_insights", [])
+
+    volatile_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
+                    <div class="mt-1 text-xs text-slate-500">{escape(", ".join(item.get("reasons", [])))}</div>
+                </div>
+                <div class="text-lg font-semibold text-white">{item["volatility_score"]}</div>
+            </div>
+        </div>
+        """
+        for item in volatile_files
+    ) or '<div class="text-sm text-slate-500">No volatile architecture files detected.</div>'
+
+    fragile_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="font-semibold text-slate-100">{escape(item["subsystem"])}</div>
+                    <div class="mt-1 text-xs text-slate-500">
+                        issues {item["issue_density"]} · regressions {item["regression_frequency"]} · dependencies +{item["dependency_growth"]}
+                    </div>
+                </div>
+                <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
+                    {escape(item["trend"])} · {item["fragility_score"]}
+                </div>
+            </div>
+        </div>
+        """
+        for item in fragile_subsystems
+    ) or '<div class="text-sm text-slate-500">No fragile subsystem concentration detected.</div>'
+
+    blast_html = "\n".join(
+        f"""
+        <div class="glass rounded-xl px-4 py-3">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
+                    <div class="mt-1 text-xs text-slate-500">
+                        inbound {item["inbound_dependencies"]} · transitive {item["transitive_dependents"]} · hotspot {str(item["hotspot"]).lower()}
+                    </div>
+                </div>
+                <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
+                    {escape(item["blast_radius"])} · {item["blast_radius_score"]}
+                </div>
+            </div>
+        </div>
+        """
+        for item in blast_radius
+    ) or '<div class="text-sm text-slate-500">No blast radius data available.</div>'
+
+    insights_html = "\n".join(
+        f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(insight)}</div>'
+        for insight in governance_insights
+    ) or '<div class="text-sm text-slate-500">No governance insight detected.</div>'
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Architecture Stability</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context)}
+        <main class="mx-auto max-w-6xl px-6 py-10">
+            <header class="mb-8">
+                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture governance</p>
+                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                    <div>
+                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Stability</h1>
+                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                    </div>
+                    <a href="/evolution?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
+                        View evolution
+                    </a>
+                </div>
+            </header>
+
+            <section class="grid gap-4 md:grid-cols-3">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Stability Score</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{stability_report["stability_score"]}/100</div>
+                    <p class="mt-3 text-sm text-slate-500">Higher means fewer recurring architectural instability signals.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Volatile Files</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{len(stability_report.get("volatile_files", []))}</div>
+                    <p class="mt-3 text-sm text-slate-500">Files repeatedly involved in cycles, violations, hotspots, or drift.</p>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Commits Analyzed</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{stability_report.get("commit_count", 0)}</div>
+                    <p class="mt-3 text-sm text-slate-500">Git history used for governance signals.</p>
+                </div>
+            </section>
+
+            <section class="mt-6 grid gap-4 lg:grid-cols-2">
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Volatile Files</div>
+                    <div class="mt-4 space-y-3">{volatile_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Fragile Subsystems</div>
+                    <div class="mt-4 space-y-3">{fragile_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Largest Blast Radius</div>
+                    <div class="mt-4 space-y-3">{blast_html}</div>
+                </div>
+                <div class="glass glass-card p-5">
+                    <div class="text-sm font-medium text-slate-400">Governance Insights</div>
+                    <div class="mt-4 space-y-3">{insights_html}</div>
+                </div>
+            </section>
+        </main>
+    </body>
+    </html>
+    """
+
+
+@app.get("/graph", response_class=HTMLResponse)
+def graph(path: str, select: str = ""):
+    project_path = resolve_repository_path(path)
+    repo_context = ensure_repository_context(project_path)
+    analysis = analyze_project_architecture(project_path, selected_paths=parse_select_query(select))
+    dependency_graph = analysis.get("dependency_graph", {})
+    resolved_graph = analysis.get("resolved_graph", {})
+    hotspot_nodes = {item.get("file") for item in analysis.get("hotspot_files", [])}
+    cycle_edges = set()
+    encoded_path = quote(project_path)
+
+    for cycle in analysis.get("cycles", []):
+        for source, target in zip(cycle, cycle[1:]):
+            cycle_edges.add((source, target))
+
+    elements = []
+    node_ids = set()
+
+    for file_path in sorted(dependency_graph):
+        label = os.path.basename(file_path) or file_path
+        classes = []
+
+        if file_path in hotspot_nodes:
+            classes.append("hotspot")
+
+        node_ids.add(file_path)
+        elements.append({
+            "data": {
+                "id": file_path,
+                "label": label,
+                "fullLabel": file_path,
+            },
+            "classes": " ".join(classes),
+        })
+
+    edge_count = 0
+
+    for source, targets in sorted(resolved_graph.items()):
+        for target in sorted(targets):
+            if source not in dependency_graph or target not in dependency_graph:
+                continue
+
+            edge_count += 1
+            elements.append({
+                "data": {
+                    "id": f"edge-{edge_count}",
+                    "source": source,
+                    "target": target,
+                },
+                "classes": "cycle-edge" if (source, target) in cycle_edges else "normal-edge",
+            })
+
+    if edge_count == 0:
+        for source, data in sorted(dependency_graph.items()):
+            for imported in sorted(data.get("imports", [])):
+                external_id = f"external::{imported}"
+
+                if external_id not in node_ids:
+                    node_ids.add(external_id)
+                    elements.append({
+                        "data": {
+                            "id": external_id,
+                            "label": imported.split(".")[-1],
+                            "fullLabel": imported,
+                        },
+                        "classes": "external",
+                    })
+
+                edge_count += 1
+                elements.append({
+                    "data": {
+                        "id": f"edge-{edge_count}",
+                        "source": source,
+                        "target": external_id,
+                    },
+                    "classes": "normal-edge",
+                })
+
+    graph_data = json.dumps(elements).replace("</", "<\\/")
+
+    return f"""
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>ADRE Dependency Graph</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
+        {liquid_glass_styles()}
+    </head>
+    <body class="app-bg h-screen overflow-hidden text-slate-100 antialiased">
+        <main class="flex h-screen flex-col">
+            {product_nav(encoded_path, repo_context)}
+            <header class="glass-nav px-6 py-4">
+                <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div>
+                        <p class="text-xs font-medium uppercase tracking-wide text-white/60">ADRE</p>
+                        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Interactive Dependency Graph</h1>
+                        <p class="mt-1 break-all text-sm text-slate-400">{escape(project_path)}</p>
+                        <p class="mt-1 text-xs text-slate-500">{escape(repo_context.get("name", "Repository"))} · {escape(repo_context.get("source_type", "local"))}</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
+                            <span class="text-slate-500">Files</span>
+                            <span class="ml-2 font-semibold text-white">{len(dependency_graph)}</span>
+                        </div>
+                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
+                            <span class="text-slate-500">Edges</span>
+                            <span class="ml-2 font-semibold text-white">{edge_count}</span>
+                        </div>
+                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
+                            <span class="text-slate-500">Cycles</span>
+                            <span class="ml-2 font-semibold text-amber-200">{len(analysis.get("cycles", []))}</span>
+                        </div>
+                        <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">
+                            Dashboard
+                        </a>
+                    </div>
+                </div>
+            </header>
+
+            <section class="canvas-bg relative min-h-0 flex-1">
+                <div id="cy" class="absolute inset-0"></div>
+                <div id="tooltip" class="glass pointer-events-none fixed z-20 hidden max-w-sm rounded-xl px-3 py-2 text-xs text-slate-200"></div>
+
+                <div class="glass absolute left-5 top-5 z-10 rounded-xl p-4">
+                    <div class="mb-3 text-sm font-semibold text-white">Controls</div>
+                    <div class="flex gap-2">
+                        <button id="zoom-in" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Zoom +</button>
+                        <button id="zoom-out" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Zoom -</button>
+                        <button id="fit" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Fit</button>
+                    </div>
+                    <div class="mt-4 space-y-2 text-xs text-slate-400">
+                        <div><span class="mr-2 inline-block h-2 w-2 rounded-full bg-amber-500"></span>Hotspot file</div>
+                        <div><span class="mr-2 inline-block h-2 w-5 rounded-full bg-amber-400"></span>Cycle edge</div>
+                        <div><span class="mr-2 inline-block h-2 w-2 rounded-full bg-slate-400"></span>Normal file</div>
+                    </div>
+                </div>
+
+                <div class="glass absolute bottom-5 right-5 z-10 rounded-xl px-4 py-3 text-xs text-slate-400">
+                    Click a node to highlight its dependency neighborhood. Drag to pan. Scroll to zoom.
+                </div>
+            </section>
+        </main>
+        <script>
+            const elements = {graph_data};
+            const cy = cytoscape({{
+                container: document.getElementById('cy'),
+                elements,
+                wheelSensitivity: 0.18,
+                minZoom: 0.15,
+                maxZoom: 2.6,
+                style: [
+                    {{
+                        selector: 'node',
+                        style: {{
+                            'background-color': 'rgba(255,255,255,0.16)',
+                            'shape': 'ellipse',
+                            'border-width': 1,
+                            'border-color': 'rgba(255,255,255,0.22)',
+                            'color': 'rgba(255,255,255,0.82)',
+                            'font-size': 11,
+                            'label': 'data(label)',
+                            'text-valign': 'bottom',
+                            'text-halign': 'center',
+                            'text-margin-y': 8,
+                            'width': 34,
+                            'height': 34,
+                            'underlay-opacity': 0,
+                            'underlay-padding': 0,
+                            'overlay-opacity': 0,
+                            'transition-property': 'opacity, border-color, border-width, background-color, line-color, target-arrow-color',
+                            'transition-duration': 180
+                        }}
+                    }},
+                    {{
+                        selector: 'node.hotspot',
+                        style: {{
+                            'background-color': 'rgba(217,119,6,0.55)',
+                            'border-color': 'rgba(251,191,36,0.70)'
+                        }}
+                    }},
+                    {{
+                        selector: 'node.external',
+                        style: {{
+                            'background-color': 'rgba(255,255,255,0.10)',
+                            'border-color': 'rgba(255,255,255,0.18)',
+                            'shape': 'round-rectangle',
+                            'width': 28,
+                            'height': 28
+                        }}
+                    }},
+                    {{
+                        selector: 'edge',
+                        style: {{
+                            'width': 2,
+                            'line-color': 'rgba(255,255,255,0.24)',
+                            'target-arrow-color': 'rgba(255,255,255,0.24)',
+                            'target-arrow-shape': 'triangle',
+                            'curve-style': 'bezier',
+                            'arrow-scale': 1,
+                            'opacity': 0.72,
+                            'transition-property': 'opacity, line-color, target-arrow-color, width',
+                            'transition-duration': 180
+                        }}
+                    }},
+                    {{
+                        selector: 'edge.cycle-edge',
+                        style: {{
+                            'line-color': 'rgba(217,119,6,0.78)',
+                            'target-arrow-color': 'rgba(217,119,6,0.78)',
+                            'width': 3,
+                            'opacity': 1
+                        }}
+                    }},
+                    {{
+                        selector: '.dimmed',
+                        style: {{
+                            'opacity': 0.38,
+                            'text-opacity': 0.32
+                        }}
+                    }},
+                    {{
+                        selector: '.secondary',
+                        style: {{
+                            'opacity': 0.66,
+                            'text-opacity': 0.58
+                        }}
+                    }},
+                    {{
+                        selector: '.primary',
+                        style: {{
+                            'opacity': 1,
+                            'text-opacity': 1,
+                            'z-index': 30,
+                            'border-width': 3,
+                            'border-color': 'rgba(255,255,255,0.78)',
+                            'background-color': 'rgba(255,255,255,0.24)',
+                            'underlay-color': 'rgba(255,255,255,0.14)',
+                            'underlay-opacity': 0.72,
+                            'underlay-padding': 7,
+                            'shadow-blur': 16,
+                            'shadow-color': 'rgba(255,255,255,0.12)',
+                            'shadow-opacity': 0.38,
+                            'shadow-offset-x': 0,
+                            'shadow-offset-y': 8
+                        }}
+                    }},
+                    {{
+                        selector: '.neighbor',
+                        style: {{
+                            'opacity': 0.86,
+                            'text-opacity': 0.82,
+                            'border-width': 2,
+                            'border-color': 'rgba(255,255,255,0.48)',
+                            'background-color': 'rgba(255,255,255,0.18)'
+                        }}
+                    }},
+                    {{
+                        selector: 'edge.active-edge',
+                        style: {{
+                            'opacity': 0.92,
+                            'line-color': 'rgba(255,255,255,0.72)',
+                            'target-arrow-color': 'rgba(255,255,255,0.72)',
+                            'width': 3
+                        }}
+                    }}
+                ],
+                layout: {{
+                    name: 'cose',
+                    animate: false,
+                    fit: true,
+                    padding: 70,
+                    nodeRepulsion: 9000,
+                    idealEdgeLength: 120,
+                    edgeElasticity: 120,
+                    gravity: 0.25
+                }}
+            }});
+
+            const tooltip = document.getElementById('tooltip');
+
+            cy.on('mouseover', 'node', (event) => {{
+                const node = event.target;
+                tooltip.textContent = node.data('fullLabel');
+                tooltip.classList.remove('hidden');
+            }});
+
+            cy.on('mousemove', 'node', (event) => {{
+                const rendered = event.renderedPosition;
+                const bounds = cy.container().getBoundingClientRect();
+                tooltip.style.left = `${{bounds.left + rendered.x + 14}}px`;
+                tooltip.style.top = `${{bounds.top + rendered.y + 14}}px`;
+            }});
+
+            cy.on('mouseout', 'node', () => {{
+                tooltip.classList.add('hidden');
+            }});
+
+            cy.on('tap', 'node', (event) => {{
+                const node = event.target;
+                const directEdges = node.connectedEdges();
+                const directNodes = directEdges.connectedNodes().difference(node);
+                const secondaryEdges = directNodes.connectedEdges().difference(directEdges);
+                const secondaryNodes = secondaryEdges.connectedNodes().difference(node).difference(directNodes);
+
+                cy.elements().removeClass('dimmed secondary neighbor primary active-edge');
+                cy.elements().addClass('dimmed');
+
+                secondaryNodes.removeClass('dimmed').addClass('secondary');
+                secondaryEdges.removeClass('dimmed').addClass('secondary');
+                directNodes.removeClass('dimmed secondary').addClass('neighbor');
+                directEdges.removeClass('dimmed secondary').addClass('active-edge');
+                node.removeClass('dimmed secondary neighbor').addClass('primary');
+            }});
+
+            cy.on('tap', (event) => {{
+                if (event.target === cy) {{
+                    cy.elements().removeClass('dimmed secondary neighbor primary active-edge');
+                }}
+            }});
+
+            document.getElementById('zoom-in').addEventListener('click', () => {{
+                cy.zoom({{ level: cy.zoom() * 1.2, renderedPosition: {{ x: cy.width() / 2, y: cy.height() / 2 }} }});
+            }});
+
+            document.getElementById('zoom-out').addEventListener('click', () => {{
+                cy.zoom({{ level: cy.zoom() / 1.2, renderedPosition: {{ x: cy.width() / 2, y: cy.height() / 2 }} }});
+            }});
+
+            document.getElementById('fit').addEventListener('click', () => {{
+                cy.fit(undefined, 70);
+            }});
+        </script>
+    </body>
+    </html>
+    """
