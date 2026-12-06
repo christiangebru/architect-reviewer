@@ -66,7 +66,7 @@ pip install adre-cli            # CLI only, no dependencies
 pip install "adre-cli[web]"     # plus the local web UI
 ```
 
-Until the first PyPI release is published, install from GitHub instead: `pip install "git+https://github.com/christiangebru/architect-reviewer@v0.1.0"`.
+To install an unreleased version from GitHub: `pip install "git+https://github.com/christiangebru/architect-reviewer@main"`.
 
 This installs the `adre` command (the package is `adre-cli` because `adre` is taken on PyPI). From a source checkout, `./bin/adre` runs the same CLI without installing anything.
 
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the base commit and merge base must exist
-      - uses: christiangebru/architect-reviewer@v0.1.0  # or @v0 for the latest 0.x, or a commit SHA
+      - uses: christiangebru/architect-reviewer@v0.2.0  # or @v0 for the latest 0.x, or a commit SHA
         with:
           path: .                 # project directory inside the repository
 ```
@@ -178,7 +178,7 @@ The action compares the checked-out PR tree with the base commit, using `.adre/b
 To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
 
 ```yaml
-      - uses: christiangebru/architect-reviewer@v0.1.0
+      - uses: christiangebru/architect-reviewer@v0.2.0
         id: adre
         with:
           sarif-file: adre.sarif
