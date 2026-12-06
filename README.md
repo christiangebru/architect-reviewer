@@ -2,11 +2,31 @@
 
 **Zero-config architecture guardrails for pull requests.** ADRE learns the architecture your repository already follows, then fails a pull request only when *that pull request* breaks it: a controller reaching past the service layer into a repository, a reversed dependency, direct database access outside the persistence layer, a new import cycle.
 
-- **No rules to write.** Layers and dependency directions are inferred from the code and saved as a reviewable baseline. If you do want rules, declare them in `.adre/architecture.json`, and they are enforced even where inference finds nothing.
+- **No rules to write, nothing to save.** Layers and dependency directions are learned from your main branch on every pull request. You can commit a baseline to pin them, but you don't have to. If you do want rules, declare them in `.adre/architecture.json`, and they are enforced even where inference finds nothing.
 - **Only new drift.** The PR head is compared with its base commit, renames included, so existing debt and unrelated files never fail a PR.
 - **Deterministic and explained.** Every finding names the changed import, the established path it breaks, the evidence and a confidence. No LLM in the loop.
 - **Built for CI.** One GitHub Action step, annotations on the offending line, SARIF for code scanning, JSON for everything else. The CLI has no dependencies.
 - **Python, JavaScript/TypeScript, Java, Kotlin and Go.**
+
+## Quick start
+
+```
+pip install adre-cli
+cd your-project
+adre init        # shows the architecture ADRE sees and adds the pull-request check
+git add .github/workflows/architecture.yml && git commit -m "Add ADRE" && git push
+```
+
+That's all. Every pull request now gets a check that fails on new architecture drift and one comment explaining each finding and how to fix it.
+
+To look around on your own machine:
+
+```
+adre ui          # opens the web UI in your browser, on this project
+adre review      # checks your uncommitted changes
+```
+
+On macOS with Homebrew's Python, `pip install` refuses to install into the system Python. Use a virtual environment: `python3 -m venv ~/.adre && ~/.adre/bin/pip install adre-cli`, then add `~/.adre/bin` to your `PATH`.
 
 ### How it compares
 
@@ -62,9 +82,10 @@ Unsupported languages are counted and skipped. Repository source is never execut
 ## Install
 
 ```
-pip install adre-cli            # CLI only, no dependencies
-pip install "adre-cli[web]"     # plus the local web UI
+pip install adre-cli
 ```
+
+This includes the web UI. The analysis engine itself uses only the Python standard library, which is why the GitHub Action needs no install step.
 
 To install an unreleased version from GitHub: `pip install "git+https://github.com/christiangebru/architect-reviewer@main"`.
 
@@ -79,28 +100,37 @@ adre analyze ./my-repository
 adre analyze ./my-repository --select src/controllers
 ```
 
-Save the accepted architecture:
+Set up a repository (prints the architecture, writes `.github/workflows/architecture.yml`; `--baseline` also pins today's architecture):
 
 ```
-adre baseline ./my-repository
+adre init
 ```
 
-This writes `.adre/baseline.json`. Commit that file on the default branch.
-
-Compare the current tree against a saved baseline:
+Check your uncommitted changes. Without a saved baseline, ADRE learns the architecture from the last commit; with one, it compares against the baseline:
 
 ```
-adre review ./my-repository
+adre review
 adre review ./my-repository --against .adre/baseline.json
 ```
 
-Start the local web UI (needs the `web` extra; binds to 127.0.0.1 by default):
+Optionally pin today's architecture, so that drift merged later cannot quietly become the new normal:
 
 ```
-adre web --port 8000
+adre baseline
 ```
 
-The web UI gives the same answers as the CLI: **Review against baseline** runs exactly what `adre review` runs (baseline, declared rules, accepted and stale exceptions), and **Review a branch** runs the same pull-request review as the GitHub Action for the checked-out branch against a base you choose. On either page, **Accept with reason** records an intentional crossing in `.adre/accepted.json` (commit it so CI accepts it too). New repositories get a **Get started** checklist on the dashboard: save the baseline, commit it, review, and add the GitHub Action. The **Rules** page edits `.adre/architecture.json` visually: it starts from the layers ADRE found, lets you reorder, rename and add layers, turn on strict layering and add forbidden dependencies, and previews which files each layer claims and which current dependencies would break the rules before you save.
+This writes `.adre/baseline.json`. Commit that file on the default branch. A committed baseline is also required outside git.
+
+Open the web UI (opens your browser on this project's dashboard; picks a free port if 8000 is taken; binds to 127.0.0.1):
+
+```
+adre ui
+adre ui ./my-repository --port 9000 --no-browser
+```
+
+`adre web` is the same command.
+
+The web UI gives the same answers as the CLI: **Review against baseline** runs exactly what `adre review` runs (baseline, declared rules, accepted and stale exceptions), and **Review a branch** runs the same pull-request review as the GitHub Action for the checked-out branch against a base you choose. On either page, **Accept with reason** records an intentional crossing in `.adre/accepted.json` (commit it so CI accepts it too). New repositories get a **Get started** checklist on the dashboard: review your changes, review a branch, add the GitHub check, and optionally pin the architecture with a baseline. The **Rules** page edits `.adre/architecture.json` visually: it starts from the layers ADRE found, lets you reorder, rename and add layers, turn on strict layering and add forbidden dependencies, and previews which files each layer claims and which current dependencies would break the rules before you save.
 
 It only answers on localhost. Requests with another `Host` header or that the browser marks as cross-site are refused, and every action that changes something (saving a baseline, cloning or registering a repository, pinning, opening your editor) is a POST carrying a per-process token, so other websites cannot trigger them. Binding to another interface with `--host` prints a warning.
 
@@ -113,10 +143,10 @@ adre pr-check origin/main HEAD
 
 Statuses:
 
-- `PASS` (exit 0) — no new drift versus the accepted baseline
+- `PASS` (exit 0) — no new drift
 - `DRIFT` (exit 2) — new architectural drift in the PR
 - `INCOMPLETE` (exit 4) — the PR changes a source file that was not analyzed because the project has more source files than the file limit (see below)
-- `BASELINE_REQUIRED` (exit 3) — no `.adre/baseline.json` on the base ref
+- `BASELINE_REQUIRED` (exit 3) — the `--against` baseline file does not exist, or there is no saved baseline and the base branch could not be analyzed
 - `BASELINE_INVALID` (exit 1) — baseline could not be loaded
 - `ERROR` (exit 1) — git or analysis failure
 
@@ -124,7 +154,7 @@ Statuses:
 
 **File limit.** ADRE analyzes at most 5,000 source files by default, in a stable (sorted) order. When a project has more, every output says how many files were left out, and a pull request that changes one of them gets `INCOMPLETE` instead of `PASS`. Raise the limit with `--max-files N` (any command), the `ADRE_MAX_FILES` environment variable, or the action's `max-files` input; `0` means no limit.
 
-`pr-review` uses the baseline for the accepted architecture model (layers, directions, established paths), and analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
+`pr-review` uses `.adre/baseline.json` from the base commit as the accepted architecture model (layers, directions, established paths) when one is committed, and otherwise learns that model from the base commit itself. It always analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
 
 - problems that already exist on the base branch are not blamed on the PR, even if they were merged after the baseline was saved
 - renamed or moved files (detected by `git diff -M`) do not count as new dependencies
@@ -158,7 +188,7 @@ jobs:
           path: .                 # project directory inside the repository
 ```
 
-The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `warning-count`, `accepted-count` and `sarif-file`.
+The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture if one is committed (otherwise the architecture learned from the base commit), and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `warning-count`, `accepted-count` and `sarif-file`.
 
 | Input | Default | |
 |---|---|---|
@@ -189,10 +219,10 @@ To show findings in GitHub code scanning, write SARIF and upload it even when th
           category: adre
 ```
 
-Commit a baseline on the default branch before relying on CI:
+No baseline is needed: without one, the action learns the architecture from the base branch of each pull request. To pin today's architecture instead, commit a baseline on the default branch:
 
 ```
-adre baseline .
+adre baseline
 git add .adre/baseline.json
 git commit -m "Save architecture baseline"
 ```
@@ -314,7 +344,7 @@ Unchanged files are reused from `.adre/parse-cache.json` by content hash. Change
 The CLI and engine use only the Python standard library (3.9+). All code lives in the `adre` package; FastAPI and Uvicorn are only needed for the optional web UI (`adre/web.py`, extra `web`).
 
 ```
-pip install -e ".[web]"      # same as: pip install -r requirements.txt
+pip install -e .      # same as: pip install -r requirements.txt
 python3 -m unittest discover
 ```
 

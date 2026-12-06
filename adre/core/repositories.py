@@ -10,8 +10,22 @@ from adre.core.config import SOURCE_WALK_LIMIT
 from adre.core.git_intelligence import run_git_command
 
 
-REGISTRY_FILE = os.path.realpath(os.path.join(os.getcwd(), ".adre_repositories.json"))
-TEMP_REPOSITORY_ROOT = os.path.realpath(os.path.join(os.getcwd(), ".adre_repositories"))
+def adre_state_dir():
+    """Per-user folder for the web UI's project list and GitHub clones:
+    ADRE_HOME if set, otherwise $XDG_CONFIG_HOME/adre or ~/.config/adre.
+    (It used to be the folder `adre web` was started from, so the list
+    depended on where you ran it.)"""
+    explicit = os.environ.get("ADRE_HOME")
+    if explicit:
+        return os.path.realpath(os.path.expanduser(explicit))
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.realpath(os.path.join(base, "adre"))
+
+
+REGISTRY_FILE = os.path.join(adre_state_dir(), "repositories.json")
+TEMP_REPOSITORY_ROOT = os.path.join(adre_state_dir(), "clones")
+DEFAULT_REGISTRY_FILE = REGISTRY_FILE
+LEGACY_REGISTRY_FILE = os.path.realpath(os.path.join(os.getcwd(), ".adre_repositories.json"))
 SOURCE_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".rb", ".php",
     ".cs", ".cpp", ".c", ".h", ".hpp", ".swift", ".kt", ".kts", ".scala",
@@ -23,17 +37,36 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def load_repository_registry():
+def _read_registry(path):
     try:
-        with open(REGISTRY_FILE, "r", encoding="utf-8") as registry:
+        with open(path, "r", encoding="utf-8") as registry:
             data = json.load(registry)
     except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("repositories"), list):
+        return None
+    return data
+
+
+def load_repository_registry():
+    """The project list, without projects whose folder no longer exists."""
+    data = _read_registry(REGISTRY_FILE)
+    if data is None and REGISTRY_FILE == DEFAULT_REGISTRY_FILE and os.path.isfile(LEGACY_REGISTRY_FILE):
+        # One-time move from the old per-folder list.
+        data = _read_registry(LEGACY_REGISTRY_FILE)
+        if data is not None:
+            data["repositories"] = [item for item in data["repositories"] if item.get("source_type") != "github"]
+    if data is None:
         data = {"repositories": []}
-    data.setdefault("repositories", [])
+    data["repositories"] = [
+        item for item in data["repositories"]
+        if isinstance(item, dict) and item.get("path") and os.path.isdir(item["path"])
+    ]
     return data
 
 
 def save_repository_registry(data):
+    os.makedirs(os.path.dirname(REGISTRY_FILE), exist_ok=True)
     with open(REGISTRY_FILE, "w", encoding="utf-8") as registry:
         json.dump(data, registry, indent=2, sort_keys=True)
 

@@ -30,7 +30,7 @@ jobs:
 
       - name: Run tests
         run: |
-          pip install ".[web]"
+          pip install .
           python -m unittest discover
 
       - name: Build distributions

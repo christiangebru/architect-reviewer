@@ -75,6 +75,12 @@ def _truncation_lines(result):
     return lines
 
 
+def baseline_note(result):
+    if result.get("baseline_source") == "inferred_from_base":
+        return " (learned from the base branch; commit `.adre/baseline.json` with `adre baseline .` to pin it)"
+    return ""
+
+
 def format_github_check(result):
     status = result.get("status") or ERROR
     drift = result.get("drift") or []
@@ -87,7 +93,7 @@ def format_github_check(result):
             "",
             result.get("summary") or "No new architectural drift detected.",
             "",
-            "Established architecture: `{0}`".format(established),
+            "Established architecture: `{0}`{1}".format(established, baseline_note(result)),
         ])
         lines.extend(_warning_lines(result))
         lines.extend(_truncation_lines(result))
@@ -136,7 +142,7 @@ def format_github_check(result):
         "",
         "{0} new architectural drift".format(len(drift)) if drift else (result.get("summary") or ""),
         "",
-        "Established architecture: `{0}`".format(established),
+        "Established architecture: `{0}`{1}".format(established, baseline_note(result)),
         "",
     ])
     for index, item in enumerate(drift, start=1):

@@ -4,6 +4,17 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
+## [Unreleased]
+
+### Simpler setup
+- **No baseline needed.** Without a committed `.adre/baseline.json`, pull-request reviews learn the architecture from the base branch, and `adre review` / the web review learn it from the last commit (reviewing uncommitted changes). A committed baseline still takes precedence and pins the architecture. `BASELINE_REQUIRED` now only appears for a missing `--against` file or when the base branch cannot be analyzed.
+- **`adre init`** shows the architecture ADRE sees and writes `.github/workflows/architecture.yml` (with `pull-requests: write`, `fail-on: high`, and `path:` for subfolder projects); `--baseline` also pins the architecture, `--force` replaces an existing workflow.
+- **`adre ui`** (and `adre web`) opens the browser on the current project's dashboard and picks a free port when 8000 is taken; `--no-browser` and `--port` are available.
+- **The web UI is part of the default install**: `pip install adre-cli`. `adre-cli[web]` still works.
+- `adre` with no command prints a short getting-started list; `analyze`, `baseline`, `review` and `report` default to the current folder.
+- The dashboard checklist follows the new flow: review, review a branch, add the GitHub check, optionally pin a baseline.
+- The web UI's project list is stored per user (`~/.config/adre/`, or `ADRE_HOME`) instead of in the folder `adre web` was started from, projects whose folder no longer exists are hidden, and the old list is imported once. The UI serves a favicon and the server no longer prints a log line per request.
+
 ## [0.2.0] - 2026-12-06
 
 Trust and adoption: large repositories are never reviewed partially without saying so, teams choose which severities fail the check, pull requests get one plain-language comment, and the web UI covers the whole workflow.

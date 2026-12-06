@@ -167,6 +167,12 @@ class PullRequestReviewTests(unittest.TestCase):
         write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, missing, head)
+        # No saved baseline: the architecture is learned from the base branch.
+        self.assertEqual(result["status"], PASS, result.get("summary"))
+        self.assertEqual(result["baseline_source"], "inferred_from_base")
+        self.assertIn("learned from the base branch", format_github_check(result))
+        # An explicit baseline path that does not exist is still an error.
+        result = review_pull_request(self.root, missing, head, baseline_path="missing/baseline.json")
         self.assertEqual(result["status"], BASELINE_REQUIRED)
         self.assertIn("BASELINE REQUIRED", format_github_check(result))
 

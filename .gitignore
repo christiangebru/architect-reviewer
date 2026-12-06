@@ -11,6 +11,7 @@ snapshots/
 .adre_repositories.json
 .adre_repositories/
 **/.adre/parse-cache.json
+**/.adre/.gitignore
 build/
 dist/
 *.egg-info/

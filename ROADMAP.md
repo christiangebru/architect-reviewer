@@ -35,6 +35,7 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 ## Toward a YC-ready product
 
 ### 1. Make adoption a two-minute job
+- **(partly done)** `adre init` writes the workflow and no baseline is needed (the architecture is learned from the base branch), so setup is one command and a push. Still open:
 - **GitHub App** that installs in one click, opens a "Save architecture baseline" PR automatically, and posts a single sticky PR comment (with a diagram of the violated path) instead of a failing check on day one.
 - **Advisory mode first:** comment without blocking for the first N PRs, then let the team turn on blocking.
 - **Release engineering:** license (Apache-2.0 or MIT), semver tags, changelog, PyPI release, marketplace listing, pinned action versions.

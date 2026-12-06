@@ -164,7 +164,9 @@ class DeclaredIntegrationTests(unittest.TestCase):
         git(self.root, ["add", "-f", ".adre/architecture.json"])
         head = commit_all(self.root, "rules plus violation")
         result = review_pull_request(self.root, base, head)
-        self.assertEqual(result["status"], "BASELINE_REQUIRED")
+        # The upward import is still caught by the architecture learned from
+        # the base branch, but not as a declared violation.
+        self.assertNotIn("declared_violation", {item["issue_type"] for item in result["drift"]})
 
         # Once the rules are on the base branch they apply, even with no baseline.
         write_tree(self.root, {"repositories/user_repository.py": "X = 1\n"})
@@ -173,9 +175,10 @@ class DeclaredIntegrationTests(unittest.TestCase):
         head = commit_all(self.root, "violation")
         result = review_pull_request(self.root, rules_base, head)
         self.assertEqual(result["status"], DRIFT, result.get("summary"))
-        self.assertEqual(result["baseline_source"], "declared_only")
-        self.assertEqual(result["drift"][0]["issue_type"], "declared_violation")
-        self.assertEqual(result["drift"][0]["line"], 1)
+        self.assertEqual(result["baseline_source"], "inferred_from_base")
+        declared = [item for item in result["drift"] if item["issue_type"] == "declared_violation"]
+        self.assertEqual(len(declared), 1, result["drift"])
+        self.assertEqual(declared[0]["line"], 1)
 
     def test_pr_changing_rules_gets_a_note(self):
         init_repo(self.root)
