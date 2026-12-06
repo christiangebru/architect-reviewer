@@ -223,3 +223,77 @@ def stale_accepted_rules(rules, analysis):
         for rule in rules or []
         if not _rule_still_applies(rule, analysis)
     ]
+
+
+MAX_REASON_LENGTH = 500
+
+
+def glob_escape(path):
+    """Escape fnmatch special characters so a path matches only itself."""
+    return "".join("[{0}]".format(char) if char in "*?[" else char for char in _norm(path))
+
+
+def suggested_entry(finding):
+    """The narrowest accepted.json entry that covers this finding.
+
+    Returns {"from", "to", "type"} or None when one entry cannot cover it
+    exactly (a cycle that several files joined at once).
+    """
+    issue_type = finding.get("issue_type")
+    if issue_type not in ISSUE_TYPES or not finding.get("file"):
+        return None
+    if issue_type == "cycle":
+        joined = [item for item in finding.get("joined_files") or [] if item]
+        if len(joined) > 1:
+            return None
+        source = joined[0] if joined else finding.get("file")
+        return {"from": glob_escape(source), "to": "*", "type": issue_type}
+    target = finding.get("imported")
+    if not target:
+        return None
+    # For repository_bypass, `to` is the database module name, not a path.
+    return {"from": glob_escape(finding["file"]), "to": glob_escape(target), "type": issue_type}
+
+
+def add_accepted_entry(project_root, source, target, issue_type, reason):
+    """Append one entry to .adre/accepted.json, creating the file if needed.
+
+    Returns "added", or "exists" when an entry with the same from/to/type is
+    already there. Raises ValueError for invalid input or an invalid existing
+    file (it is never overwritten in that case).
+    """
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("Give a reason so reviewers know why this crossing is accepted.")
+    if len(reason) > MAX_REASON_LENGTH:
+        raise ValueError("Keep the reason under {0} characters.".format(MAX_REASON_LENGTH))
+    if issue_type not in ISSUE_TYPES:
+        raise ValueError("Unknown finding type: {0}".format(issue_type))
+    for value in (source, target):
+        if not isinstance(value, str) or not value.strip() or len(value) > 1000 or "\n" in value:
+            raise ValueError("Invalid accepted.json pattern.")
+
+    path = accepted_path(project_root)
+    if os.path.islink(path) or os.path.islink(os.path.dirname(path)):
+        raise ValueError("{0} must not be a symlink.".format(accepted_rel_path()))
+    data = {"accepted": []}
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("{0} could not be read: {1}".format(accepted_rel_path(), exc))
+
+    for rule in parse_accepted(data, source=accepted_rel_path()):
+        if rule["from"] == source and rule["to"] == target and rule["type"] == [issue_type]:
+            return "exists"
+
+    data["accepted"].append({"from": source, "to": target, "type": issue_type, "reason": reason})
+    parse_accepted(data, source=accepted_rel_path())
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2)
+        handle.write("\n")
+    os.replace(temporary, path)
+    return "added"

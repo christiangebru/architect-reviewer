@@ -1,6 +1,7 @@
 """Web UI: local-only request guard, token-protected POST actions, and review
 results that match the CLI. Calls the ASGI app directly (no httpx needed)."""
 import asyncio
+import html
 import json
 import os
 import re
@@ -273,6 +274,144 @@ class BranchReviewTests(WebTestCase):
         status, _, body = self.get("/review-branch?path={0}&base=not-a-ref".format(self.root))
         self.assertEqual(status, 200)
         self.assertIn(">ERROR<", body)
+
+
+
+def accept_form_fields(body):
+    """Hidden fields of the first 'Accept with reason' form on a page."""
+    match = re.search(r'<form method="post" action="/accept".*?</form>', body, re.S)
+    if not match:
+        return None
+    return {
+        name: html.unescape(value)
+        for name, value in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', match.group(0))
+    }
+
+
+class AcceptWithReasonTests(WebTestCase):
+    def accepted_file(self):
+        return os.path.join(self.root, ".adre", "accepted.json")
+
+    def test_accepting_a_finding_writes_accepted_json_and_clears_the_review(self):
+        self.post("/save-baseline", {"path": self.root})
+        write_tree(self.root, ADMIN_SKIP)
+        _, _, body = self.get("/review?path={0}".format(self.root))
+        self.assertIn("Accept with reason", body)
+        fields = accept_form_fields(body)
+        self.assertEqual(fields["from"], "controllers/admin_controller.py")
+        self.assertEqual(fields["type"], "layer_skip")
+        self.assertEqual(fields["csrf_token"], self.web.SESSION_TOKEN)
+
+        fields.pop("csrf_token")
+        status, headers, _ = self.post("/accept", dict(fields, reason="Admin export (ARCH-12)"))
+        self.assertEqual(status, 303)
+        self.assertIn("/review?path=", headers["location"])
+        self.assertTrue(headers["location"].endswith("&accepted=added"))
+
+        with open(self.accepted_file(), encoding="utf-8") as handle:
+            entries = json.load(handle)["accepted"]
+        self.assertEqual(entries[0]["reason"], "Admin export (ARCH-12)")
+
+        status, _, body = self.get(headers["location"])
+        self.assertEqual(status, 200)
+        self.assertIn("Added to .adre/accepted.json", body)
+        self.assertIn("Accepted exceptions (1)", body)
+        self.assertIn("No architectural drift versus the saved baseline", body)
+        self.assertIsNone(accept_form_fields(body))
+
+        from adre.core.review import review_working_tree
+        self.assertEqual(review_working_tree(self.root)["exit_code"], 0)
+
+        status, headers, _ = self.post("/accept", dict(fields, reason="twice"))
+        self.assertTrue(headers["location"].endswith("&accepted=exists"))
+        with open(self.accepted_file(), encoding="utf-8") as handle:
+            self.assertEqual(len(json.load(handle)["accepted"]), 1)
+
+    def test_accept_needs_token_and_reason(self):
+        fields = {"path": self.root, "from": "a.py", "to": "*", "type": "layer_skip", "return_to": "review"}
+        status, _, _ = self.post("/accept", dict(fields, reason="r"), token=False)
+        self.assertEqual(status, 403)
+        status, _, body = self.post("/accept", dict(fields, reason="   "))
+        self.assertEqual(status, 400)
+        self.assertIn("Give a reason", body)
+        status, _, _ = self.get("/accept?path={0}".format(self.root))
+        self.assertEqual(status, 405)
+        self.assertFalse(os.path.exists(self.accepted_file()))
+
+    def test_branch_review_accept_returns_to_the_branch_review(self):
+        from adre.analyzers.architecture import analyze_project_architecture
+        from adre.core.baseline import save_architecture_baseline
+
+        init_repo(self.root)
+        save_architecture_baseline(analyze_project_architecture(self.root)["architecture"])
+        commit_all(self.root, "baseline")
+        git(self.root, ["checkout", "-q", "-b", "feature"])
+        write_tree(self.root, ADMIN_SKIP)
+        commit_all(self.root, "skip service layer")
+
+        _, _, body = self.get("/review-branch?path={0}&base=main".format(self.root))
+        fields = accept_form_fields(body)
+        self.assertEqual(fields["return_to"], "branch")
+        self.assertEqual(fields["base"], "main")
+        fields.pop("csrf_token")
+        status, headers, _ = self.post("/accept", dict(fields, reason="Admin export"))
+        self.assertEqual(status, 303)
+        self.assertIn("/review-branch?path=", headers["location"])
+        self.assertIn("&base=main&accepted=added", headers["location"])
+        status, _, body = self.get(headers["location"])
+        self.assertIn(">PASS<", body)
+        self.assertIn("Commit it on this branch", body)
+
+
+class OnboardingTests(WebTestCase):
+    def dashboard(self):
+        status, _, body = self.get("/dashboard?path={0}".format(self.root))
+        self.assertEqual(status, 200)
+        return body
+
+    def step_done(self, body, key):
+        match = re.search(r'data-onboarding-step="{0}" data-done="(yes|no)"'.format(key), body)
+        return None if match is None else match.group(1) == "yes"
+
+    def test_checklist_follows_the_setup(self):
+        init_repo(self.root)
+        body = self.dashboard()
+        self.assertIn("Get started", body)
+        self.assertFalse(self.step_done(body, "baseline"))
+        self.assertFalse(self.step_done(body, "commit"))
+        self.assertFalse(self.step_done(body, "ci"))
+        self.assertIn('action="/save-baseline"', body)
+
+        self.post("/save-baseline", {"path": self.root})
+        body = self.dashboard()
+        self.assertTrue(self.step_done(body, "baseline"))
+        self.assertIn("Not committed yet", body)
+
+        commit_all(self.root, "baseline")
+        body = self.dashboard()
+        self.assertTrue(self.step_done(body, "commit"))
+        self.assertIn("christiangebru/architect-reviewer@v0", body)
+
+        write_tree(self.root, {".github/workflows/architecture.yml": "steps:\n  - uses: christiangebru/architect-reviewer@v0\n"})
+        body = self.dashboard()
+        self.assertNotIn("data-onboarding", body)
+
+    def test_no_commit_step_outside_git(self):
+        # The scratch folder lives inside this repository, so use the system temp dir.
+        outside = tempfile.mkdtemp(prefix="adre-nogit-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        write_tree(outside, CLEAN_LAYERED)
+        status, _, body = self.get("/dashboard?path={0}".format(outside))
+        self.assertEqual(status, 200)
+        self.assertFalse(self.step_done(body, "baseline"))
+        self.assertIsNone(self.step_done(body, "commit"))
+
+    def test_ci_snippet_names_the_subdirectory(self):
+        init_repo(self.root)
+        sub = os.path.join(self.root, "service")
+        write_tree(sub, CLEAN_LAYERED)
+        _, _, body = self.get("/dashboard?path={0}".format(sub))
+        self.assertIn("path: service", body)
 
 
 if __name__ == "__main__":
