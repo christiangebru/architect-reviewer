@@ -240,6 +240,17 @@ class ReviewParityTests(WebTestCase):
         self.assertEqual(status, 400)
         self.assertIn("Review could not run", body)
 
+    def test_findings_below_fail_on_are_warnings(self):
+        self.post("/save-baseline", {"path": self.root})
+        write_tree(self.root, ADMIN_SKIP)
+        with mock.patch.dict(os.environ, {"ADRE_FAIL_ON": "critical"}):
+            status, body = self.review()
+        self.assertEqual(status, 200)
+        self.assertIn("Pass with warnings", body)
+        self.assertIn("data-warnings", body)
+        self.assertIn("Warnings (1)", body)
+        self.assertIn("controllers/admin_controller.py", body)
+
     def test_file_limit_warning_is_shown(self):
         self.post("/save-baseline", {"path": self.root})
         with mock.patch.dict(os.environ, {"ADRE_MAX_FILES": "2"}):

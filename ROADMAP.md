@@ -18,7 +18,7 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 - **(fixed) Silent truncation.** The 5,000-file limit is now configurable (`--max-files`, `ADRE_MAX_FILES`, action input `max-files`), every output reports how many files were left out, and a PR that changes a file past the limit gets `INCOMPLETE` (exit 4) instead of `PASS`.
 - **Scoped baselines.** A baseline saved with `--select` is compared against a full-repository analysis, so every out-of-scope edge looks new.
 - **Hard-coded exclusions.** `tests/`, `scripts/`-like folders, `examples/`, `docs/`, `migrations/` and others are skipped with no way to include or exclude paths per repository.
-- **Every finding blocks.** `unexpected_dependency` (medium, inferred) fails the check exactly like a `cycle` (critical). There is no severity threshold.
+- **(fixed) Every finding blocks.** A `fail-on` severity threshold (`--fail-on`, `ADRE_FAIL_ON`, action input `fail-on`) turns lower-severity findings into non-failing warnings; `none` is an advisory mode.
 - **English-name heuristics.** Layer roles come from folder and file names (`controllers`, `services`, …). Feature-sliced, hexagonal (`ports`/`adapters`) and non-English codebases are classified poorly or not at all.
 - **Resolution blind spots.** JS workspace packages (`@org/pkg` via `node_modules` symlinks), tsconfig aliases defined in npm-package base configs, Python `importlib`/plugin loading, Java same-package references (no import needed), Go `replace` directives in `go.mod`.
 - **Baseline file churn.** `baseline.json` stores timestamps, per-file hashes and the full edge list (56 KB for ADRE itself), so it changes on every save and conflicts easily.

@@ -113,7 +113,8 @@ def _invocation(result):
 def build_sarif(result):
     project_prefix = result.get("project_prefix") or ""
     drift = result.get("drift") or []
-    used = sorted({item.get("issue_type") or "drift" for item in drift} | set(RULES))
+    warnings = result.get("warnings") or []
+    used = sorted({item.get("issue_type") or "drift" for item in drift + warnings} | set(RULES))
     rules = []
     for rule_id in used:
         name, description = RULES.get(rule_id, (rule_id, rule_id))
@@ -133,12 +134,17 @@ def build_sarif(result):
             "rules": rules,
             "properties": {"analyzerVersion": ANALYZER_VERSION},
         }},
-        "results": [_result(item, project_prefix) for item in drift],
+        "results": [_result(item, project_prefix) for item in drift] + [
+            # Below the fail-on threshold: reported, not failing.
+            dict(_result(item, project_prefix), level="note") for item in warnings
+        ],
         "invocations": [_invocation(result)],
         "properties": {
             "status": result.get("status"),
             "summary": result.get("summary"),
             "acceptedCount": len(result.get("accepted_drift") or []),
+            "warningCount": len(warnings),
+            "failOn": result.get("fail_on"),
             "unreviewedChangedFiles": list((result.get("truncation") or {}).get("unreviewed_changed_files") or []),
         },
     }

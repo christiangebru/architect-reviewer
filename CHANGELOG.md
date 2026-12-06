@@ -6,6 +6,10 @@ The package version (`adre --version`) is separate from the analyzer version sho
 
 ## [Unreleased]
 
+### Severity threshold
+- New `fail-on` setting: `--fail-on critical|high|medium|low|none` on `review`, `pr-review`, `pr-check` and `web`, the `ADRE_FAIL_ON` environment variable, or the action's `fail-on` input. Default `low` keeps today's behavior (every finding fails).
+- Findings below the threshold are reported as warnings: a "Warnings" section in the check summary, `::warning` annotations, SARIF results with level `note`, `warnings` in JSON, a new `warning-count` action output, and a "Pass with warnings" verdict in the web UI. `none` reports everything and fails on nothing.
+
 ### Large repositories
 - The source-file limit (default 5,000) is configurable with `--max-files N` on every analysis command, the `ADRE_MAX_FILES` environment variable, or the action's `max-files` input (`0` = no limit).
 - When the limit cuts a project short, the CLI, PR check summary, workflow annotations, SARIF (`invocations[].toolExecutionNotifications`), JSON (`truncation`) and web review pages all say how many files were left out.

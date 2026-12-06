@@ -120,6 +120,8 @@ Statuses:
 - `BASELINE_INVALID` (exit 1) — baseline could not be loaded
 - `ERROR` (exit 1) — git or analysis failure
 
+**Which findings fail.** By default every finding fails the review. Set a threshold with `--fail-on critical|high|medium|low|none` (on `review`, `pr-review`, `pr-check` and `web`), the `ADRE_FAIL_ON` environment variable, or the action's `fail-on` input. Findings below it are still reported, as warnings (job summary, `::warning` annotations, SARIF level `note`, `warnings` in JSON), but do not fail. Severities: a new cycle is `critical`; layer skips, reversed layer dependencies, repository bypasses and declared-rule violations are `high`; an unexpected (inferred) dependency is `medium`. `--fail-on high` therefore keeps every proven violation blocking and turns inferred findings into warnings; `none` is an advisory mode for the first weeks of adoption.
+
 **File limit.** ADRE analyzes at most 5,000 source files by default, in a stable (sorted) order. When a project has more, every output says how many files were left out, and a pull request that changes one of them gets `INCOMPLETE` instead of `PASS`. Raise the limit with `--max-files N` (any command), the `ADRE_MAX_FILES` environment variable, or the action's `max-files` input; `0` means no limit.
 
 `pr-review` uses the baseline for the accepted architecture model (layers, directions, established paths), and analyzes the base commit in a throwaway clone to decide what is new. Only dependencies, cycles, and database imports that the PR adds relative to the base tree are reported. As a result:
@@ -155,7 +157,7 @@ jobs:
           path: .                 # project directory inside the repository
 ```
 
-The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `accepted-count` and `sarif-file`.
+The action compares the checked-out PR tree with the base commit, using `.adre/baseline.json` from the base commit as the accepted architecture, and fails the job on new drift. It writes the check summary to the job summary, adds an inline annotation on each finding (repository-relative paths, so projects in subdirectories work), and sets outputs `status`, `drift-count`, `warning-count`, `accepted-count` and `sarif-file`.
 
 | Input | Default | |
 |---|---|---|
@@ -165,6 +167,7 @@ The action compares the checked-out PR tree with the base commit, using `.adre/b
 | `baseline` | base commit's `.adre/baseline.json` | Baseline file |
 | `sarif-file` | (none) | Also write SARIF 2.1.0 here |
 | `max-files` | `5000` | Most source files to analyze; `0` = no limit |
+| `fail-on` | `low` | Lowest severity that fails: `critical`, `high`, `medium`, `low`, or `none` (report only) |
 | `python-version` | `3.12` | Python used to run ADRE |
 | `setup-python` | `true` | `false` uses the runner's Python |
 
