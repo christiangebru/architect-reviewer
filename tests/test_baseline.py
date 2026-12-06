@@ -289,7 +289,13 @@ class FastAPIBaselineTests(unittest.TestCase):
     def test_review_without_baseline_returns_not_found(self):
         from adre.web import review_against_baseline
 
-        response = review_against_baseline(path=os.path.join(EXAMPLES, "generic_python"))
+        # Outside git there is no last commit to learn from.
+        temp = tempfile.mkdtemp(prefix="adre-nobaseline-")
+        try:
+            write_tree(temp, CLEAN_LAYERED)
+            response = review_against_baseline(path=temp)
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
         self.assertEqual(response.status_code, 404)
         self.assertIn("No baseline saved", response.body.decode())
 

@@ -142,6 +142,25 @@ def analyze_tree_at_ref(repo_root, ref, project_prefix=""):
         shutil.rmtree(temp_root, ignore_errors=True)
 
 
+def analyze_last_commit(project_path, ref="HEAD"):
+    """The project as committed at `ref`, or None when that is not possible
+    (not a git repository, no commits, or the project folder is not in the
+    commit). Used as the reference when no baseline is saved."""
+    project_path = os.path.realpath(project_path)
+    try:
+        repo_root = get_repo_root(project_path)
+        verify_ref(repo_root, ref)
+        prefix = _project_prefix(repo_root, project_path)
+        if prefix and not run_git(repo_root, ["ls-tree", "--name-only", _safe_ref(ref), "--", prefix.rstrip("/")]):
+            return None
+        analysis = analyze_tree_at_ref(repo_root, ref, prefix)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.CalledProcessError):
+        return None
+    if not (analysis.get("architecture") or {}).get("dependencies") and not analysis.get("resolved_graph"):
+        return None
+    return analysis
+
+
 def load_declared_from_git(repo_root, ref, rel_path):
     git_path = _safe_git_path(rel_path)
     result = run_git_command(
@@ -299,7 +318,8 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
 
     try:
         changed = changed_files_between(repo_root, base_sha, head_sha)
-        dirty = bool(run_git(repo_root, ["status", "--porcelain"]))
+        # ADRE's own parse cache is not a change to the code.
+        dirty = bool(run_git(repo_root, ["status", "--porcelain", "--", ".", ":(exclude,glob)**/.adre/parse-cache.json"]))
     except subprocess.CalledProcessError as exc:
         return {
             "status": ERROR,
@@ -351,32 +371,6 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         }
     declared_file_changed = declared_file in changed
 
-    if baseline is None and declared is not None:
-        # Rules-only mode: no learned baseline yet, check the declared rules.
-        baseline = {"enough_structure": False, "layers": [], "scope": {}, "dependencies": [], "cycles": []}
-        baseline_source = "declared_only"
-        baseline_location = "{0}:{1}".format(base_ref, declared_file)
-
-    if baseline is None:
-        return {
-            "status": BASELINE_REQUIRED,
-            "title": "ADRE",
-            "summary": (
-                "No accepted architecture baseline was found. "
-                "Save one on the default branch with `adre baseline .` "
-                "and commit `.adre/baseline.json`."
-            ),
-            "drift": [],
-            "changed_files": changed,
-            "baseline_source": baseline_source,
-            "baseline_location": baseline_location,
-            "base_ref": base_ref,
-            "head_ref": head_ref,
-            "base_sha": base_sha,
-            "head_sha": head_sha,
-            "working_tree_dirty": dirty,
-        }
-
     reference = None
     renames = {}
     base_analysis_error = None
@@ -389,6 +383,44 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
         # never hides drift.
         reference = None
         base_analysis_error = str(exc) or exc.__class__.__name__
+
+    if baseline is None and baseline_source != "explicit" and reference and reference.get("architecture"):
+        # No saved baseline: learn the architecture from the base branch, so a
+        # repository needs no setup beyond the workflow. A committed baseline
+        # still wins, because it pins the architecture against slow erosion.
+        baseline = reference["architecture"]
+        baseline_source = "inferred_from_base"
+        baseline_location = "learned from {0}".format(base_ref)
+
+    if baseline is None and declared is not None and baseline_source != "explicit":
+        # Rules-only mode: the base tree could not be analyzed; check the
+        # declared rules alone.
+        baseline = {"enough_structure": False, "layers": [], "scope": {}, "dependencies": [], "cycles": []}
+        baseline_source = "declared_only"
+        baseline_location = "{0}:{1}".format(base_ref, declared_file)
+
+    if baseline is None:
+        return {
+            "status": BASELINE_REQUIRED,
+            "title": "ADRE",
+            "summary": (
+                "The baseline file {0} does not exist.".format(baseline_location)
+                if baseline_source == "explicit" else
+                "No architecture baseline was found and the base branch could not be analyzed{0}. "
+                "Save one on the default branch with `adre baseline .` and commit `.adre/baseline.json`.".format(
+                    ": {0}".format(base_analysis_error) if base_analysis_error else ""
+                )
+            ),
+            "drift": [],
+            "changed_files": changed,
+            "baseline_source": baseline_source,
+            "baseline_location": baseline_location,
+            "base_ref": base_ref,
+            "head_ref": head_ref,
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+            "working_tree_dirty": dirty,
+        }
 
     try:
         analysis = analyze_project_architecture(project_path)
@@ -438,7 +470,10 @@ def review_pull_request(project_path=".", base_ref="HEAD", head_ref="HEAD", base
     fail_on_stale = accepted_fail_on_stale(project_path)
     if drift:
         status = DRIFT
-        summary = "{0} new architectural drift finding(s) versus the accepted baseline.".format(len(drift))
+        summary = "{0} new architectural drift finding(s) versus {1}.".format(
+            len(drift),
+            "the architecture of the base branch" if baseline_source == "inferred_from_base" else "the accepted baseline",
+        )
     elif stale_accepted and fail_on_stale:
         status = DRIFT
         summary = "{0} stale entr(y/ies) in {1} no longer match any dependency; remove them.".format(

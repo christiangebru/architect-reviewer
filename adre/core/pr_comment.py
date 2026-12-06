@@ -143,7 +143,8 @@ def format_pr_comment(result):
         lines.append(result["summary"])  # for DRIFT the headline already says it
     established = result.get("baseline_summary_path")
     if established and status in {PASS, DRIFT, INCOMPLETE}:
-        lines.extend(["", "Established architecture: {0}".format(_code(established))])
+        learned = " (learned from the base branch)" if result.get("baseline_source") == "inferred_from_base" else ""
+        lines.extend(["", "Established architecture: {0}{1}".format(_code(established), learned)])
 
     if status == INCOMPLETE:
         lines.extend(["", "Raise the limit with the action's `max-files` input (for example `max-files: 20000`, or `0` for no limit)."])

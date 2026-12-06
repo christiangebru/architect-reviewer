@@ -31,8 +31,10 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('name = "adre-cli"', text)
         self.assertIn('attr = "adre.__version__"', text)
         self.assertIn('include = ["adre", "adre.*"]', text)
-        self.assertIn("fastapi", text.split("[project.optional-dependencies]", 1)[1])
-        self.assertIn("dependencies = []", text)
+        # The web UI is part of the default install; `[web]` stays as an alias.
+        dependencies = text.split("dependencies = ", 1)[1].split("\n", 1)[0]
+        self.assertIn("fastapi", dependencies)
+        self.assertIn("web = []", text)
 
     def test_changelog_has_an_entry_for_this_version(self):
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as handle:
@@ -57,7 +59,7 @@ class PackagingTests(unittest.TestCase):
             [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=False,
         )
         self.assertEqual(result.returncode, 1)
-        self.assertIn("pip install 'adre-cli[web]'", result.stderr)
+        self.assertIn("pip install --upgrade adre-cli", result.stderr)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from adre.core.declared import (
     save_declared,
 )
 from adre.core.git_intelligence import run_git, run_git_command
+from adre.core.setup import workflow_yaml
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
 from adre.core.decision_engine import generate_architecture_decisions
@@ -2546,76 +2547,66 @@ def ci_workflow_uses_adre(project_path):
 
 
 def onboarding_steps(project_path):
-    """The first-run path: save a baseline, commit it, review, gate PRs."""
+    """The first-run path. In a git repository nothing needs saving: reviews
+    learn the architecture from the last commit (or the PR's base branch);
+    a committed baseline is an optional way to pin it."""
     baseline_file = resolve_baseline_path(project_path)
     has_baseline = os.path.isfile(baseline_file)
-    has_declared = os.path.isfile(declared_path(project_path))
     git_state = git_file_state(project_path, baseline_file)
-    steps = [{
-        "key": "baseline",
-        "title": "Save the architecture baseline",
-        "detail": "Records how the code is layered today, so later changes are compared against it.",
-        "done": has_baseline or has_declared,
-    }]
-    if git_state is not None and not (has_declared and not has_baseline):
-        commit_detail = {
-            "untracked": "Not committed yet: run git add .adre/baseline.json and commit it on your main branch.",
-            "changed": "The saved baseline has uncommitted changes: commit them on your main branch.",
-        }.get(git_state, "Pull-request checks read the baseline from the base branch, so it must be in git.")
+    in_git = git_state is not None
+    steps = []
+    if not in_git:
         steps.append({
-            "key": "commit",
-            "title": "Commit .adre/baseline.json",
-            "detail": commit_detail,
-            "done": has_baseline and git_state == "committed",
+            "key": "baseline",
+            "title": "Save the architecture baseline",
+            "detail": "This folder is not a git repository, so ADRE needs a saved snapshot of today's architecture to compare against.",
+            "done": has_baseline or os.path.isfile(declared_path(project_path)),
         })
     steps.append({
         "key": "review",
         "title": "Review your current changes",
-        "detail": "Shows drift in the working tree. Fix a finding, or accept it with a reason.",
+        "detail": (
+            "Checks your uncommitted changes against the architecture of the last commit. Fix a finding, or accept it with a reason."
+            if in_git else "Shows drift against the saved baseline. Fix a finding, or accept it with a reason."
+        ),
         "done": None,
     })
-    steps.append({
-        "key": "branch",
-        "title": "Review a branch before opening a pull request",
-        "detail": "The same check the GitHub Action runs, on your checked-out branch.",
-        "done": None,
-    })
-    steps.append({
-        "key": "ci",
-        "title": "Check every pull request in CI",
-        "detail": "Add the ADRE GitHub Action so drift fails the pull request.",
-        "done": ci_workflow_uses_adre(project_path),
-    })
+    if in_git:
+        steps.append({
+            "key": "branch",
+            "title": "Review a branch before opening a pull request",
+            "detail": "The same check the GitHub Action runs, on your checked-out branch.",
+            "done": None,
+        })
+        steps.append({
+            "key": "ci",
+            "title": "Check every pull request on GitHub",
+            "detail": "Add the workflow below (or run adre init), commit it and push. No other setup is needed.",
+            "done": ci_workflow_uses_adre(project_path),
+        })
+        pinned_detail = {
+            "untracked": "Saved but not committed: commit .adre/baseline.json on your main branch.",
+            "changed": "The saved baseline has uncommitted changes: commit them on your main branch.",
+        }.get(git_state if has_baseline else None,
+              "Optional. Without it ADRE learns the architecture from your main branch on every PR. "
+              "A committed baseline pins today's architecture so merged drift cannot become the new normal.")
+        steps.append({
+            "key": "baseline",
+            "title": "Pin today's architecture (optional)",
+            "detail": pinned_detail,
+            "done": has_baseline and git_state == "committed",
+            "optional": True,
+        })
     return steps
 
 
-CI_SNIPPET = """name: Architecture
-on: pull_request
-jobs:
-  adre:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the base commit must be available
-      - uses: christiangebru/architect-reviewer@v0"""
-
-
 def ci_snippet(project_path):
-    """The workflow to add, with `path:` when the project is a subdirectory."""
-    snippet = CI_SNIPPET
-    try:
-        prefix = run_git_command(project_path, ["rev-parse", "--show-prefix"], check=False, timeout=10).stdout.strip().rstrip("/")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        prefix = ""
-    if prefix:
-        snippet += "\n        with:\n          path: {0}".format(prefix)
-    return snippet
+    return workflow_yaml(project_path)
 
 
 def render_onboarding(project_path, encoded_path, select=""):
     steps = onboarding_steps(project_path)
-    trackable = [step for step in steps if step["done"] is not None]
+    trackable = [step for step in steps if step["done"] is not None and not step.get("optional")]
     if trackable and all(step["done"] for step in trackable):
         return ""
     extra = "&select={0}".format(quote(select)) if select else ""
@@ -2968,6 +2959,11 @@ def render_review_extras(comparison, notes=None):
         rule_lines.append("Declared architecture from <code>.adre/architecture.json</code> is applied.")
     if comparison.get("rules_only"):
         rule_lines.append("No saved baseline: checking every current dependency against the declared rules only.")
+    if comparison.get("baseline_inferred_from"):
+        rule_lines.append(
+            "No saved baseline: the architecture was learned from the last commit, so only uncommitted changes are reviewed. "
+            "Save a baseline to pin today's architecture."
+        )
     for note in notes or []:
         rule_lines.append(escape(note))
     if rule_lines:
@@ -3110,8 +3106,9 @@ def review_against_baseline(path: str, select: str = "", accepted: str = ""):
     drift = comparison.get("drift") or []
     stale_fails = bool(comparison.get("stale_accepted")) and comparison.get("fail_on_stale")
     warnings = comparison.get("warnings") or []
+    against = "the last commit" if comparison.get("baseline_inferred_from") else "the saved baseline"
     if drift:
-        verdict = "{0} architectural drift finding(s) versus the saved baseline.".format(len(drift))
+        verdict = "{0} architectural drift finding(s) versus {1}.".format(len(drift), against)
         badge = status_badge("Drift", "fail")
     elif warnings and not stale_fails:
         verdict = "No drift at or above the fail-on threshold; {0} lower-severity warning(s).".format(len(warnings))
@@ -3120,14 +3117,14 @@ def review_against_baseline(path: str, select: str = "", accepted: str = ""):
         verdict = "No drift, but stale accepted exceptions fail the review."
         badge = status_badge("Stale exceptions", "warn")
     else:
-        verdict = "No architectural drift versus the saved baseline."
+        verdict = "No architectural drift versus {0}.".format(against)
         badge = status_badge("Pass", "pass")
     issue_cards_html = render_issue_cards(project_path, drift, accept={"return_to": "review", "select": select})
     architecture_html = render_architecture_panel(
         analysis.get("architecture"),
         encoded_path,
         select_value=select,
-        baseline_saved=not comparison.get("rules_only"),
+        baseline_saved=not comparison.get("rules_only") and not comparison.get("baseline_inferred_from"),
         saved_summary=comparison.get("baseline_summary_path") or "",
     )
     summary_line = comparison.get("summary") or ""
@@ -3237,6 +3234,8 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
         notes.append("{0} renamed file(s) were matched to their old paths.".format(len(result["renamed_files"])))
     if result.get("working_tree_dirty"):
         notes.append("The working tree has uncommitted changes; they are included in this review.")
+    if result.get("baseline_source") == "inferred_from_base":
+        notes.append("No saved baseline: the architecture was learned from the base branch. Commit .adre/baseline.json to pin it.")
     if result.get("declared_file_changed"):
         notes.append("This branch changes .adre/architecture.json; declared rules come from the base, so the change applies after merge.")
     if result.get("accepted_file_changed"):

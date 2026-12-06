@@ -96,6 +96,22 @@ def load_parse_cache(project_root):
     return data, "ok"
 
 
+CACHE_GITIGNORE = "# Written by ADRE: the parse cache is local; baseline.json, accepted.json\n# and architecture.json are meant to be committed.\n{0}\n".format(PARSE_CACHE_FILENAME)
+
+
+def ensure_cache_ignored(adre_directory):
+    """Keep the parse cache out of git without touching the project's own
+    .gitignore: add .adre/.gitignore once, never overwrite one."""
+    path = os.path.join(adre_directory, ".gitignore")
+    if os.path.lexists(path):
+        return
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            handle.write(CACHE_GITIGNORE)
+    except OSError:
+        pass
+
+
 def save_parse_cache(project_root, files, incremental=None):
     root = os.path.realpath(project_root)
     path = default_parse_cache_path(root)
@@ -103,6 +119,7 @@ def save_parse_cache(project_root, files, incremental=None):
     if directory != os.path.join(root, BASELINE_DIRNAME):
         raise ValueError("Parse cache destination must stay inside the project.")
     os.makedirs(directory, exist_ok=True)
+    ensure_cache_ignored(directory)
     payload = {
         "schema_version": PARSE_CACHE_SCHEMA_VERSION,
         "analyzer_version": ANALYZER_VERSION,

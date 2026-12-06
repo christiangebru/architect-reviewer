@@ -17,6 +17,7 @@ from adre.core.accepted import (
 )
 from adre.core.baseline import compare_to_baseline, load_architecture_baseline, resolve_baseline_path
 from adre.core.declared import load_declared
+from adre.core.pr_review import analyze_last_commit
 from adre.core.scope import truncation_info, truncation_message
 from adre.core.severity import fail_on_description, fail_on_setting, split_by_severity
 
@@ -59,12 +60,19 @@ def review_working_tree(project_path, baseline_path=None, selected_paths=None, e
         return result
 
     rules_only = False
+    reference = None
+    inferred_from = None
     if os.path.isfile(baseline_path):
         try:
             baseline = load_architecture_baseline(baseline_path)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             result.update(status=INVALID, error="could not load baseline {0}: {1}".format(baseline_path, exc), exit_code=1)
             return result
+    elif not explicit and (reference := analyze_last_commit(project_path)) is not None:
+        # No saved baseline: learn the architecture from the last commit and
+        # review the uncommitted changes against it.
+        baseline = reference["architecture"]
+        inferred_from = "HEAD"
     elif declared is not None and not explicit:
         # Rules-only mode: every current dependency is checked against the
         # declared architecture.
@@ -84,20 +92,24 @@ def review_working_tree(project_path, baseline_path=None, selected_paths=None, e
             selected_paths=selected_paths,
             expand_related=expand_related,
         )
-    comparison = compare_to_baseline(baseline, analysis, declared=declared)
+    comparison = compare_to_baseline(baseline, analysis, reference=reference, declared=declared)
     comparison["drift"], comparison["accepted_drift"] = apply_accepted(comparison.get("drift"), accepted_rules)
     comparison["drift"], comparison["warnings"] = split_by_severity(comparison["drift"], fail_on)
     comparison["fail_on"] = fail_on
     comparison["fail_on_description"] = fail_on_description(fail_on)
     if comparison["warnings"]:
         comparison["summary"] = (
-            "{0} architectural drift finding(s) versus the saved baseline; {1} lower-severity finding(s) below the fail-on threshold ({2}) reported as warnings."
+            "{0} architectural drift finding(s) versus {3}; {1} lower-severity finding(s) below the fail-on threshold ({2}) reported as warnings."
             if comparison["drift"] else
             "No drift at or above the fail-on threshold ({2}); {1} lower-severity finding(s) reported as warnings."
-        ).format(len(comparison["drift"]), len(comparison["warnings"]), fail_on)
+        ).format(len(comparison["drift"]), len(comparison["warnings"]), fail_on,
+                 "the last commit" if inferred_from else "the saved baseline")
     comparison["stale_accepted"] = stale_accepted_rules(accepted_rules, analysis)
     comparison["fail_on_stale"] = accepted_fail_on_stale(project_path)
     comparison["rules_only"] = rules_only
+    comparison["baseline_inferred_from"] = inferred_from
+    if inferred_from and comparison.get("summary"):
+        comparison["summary"] = comparison["summary"].replace("the saved baseline", "the last commit")
     comparison["baseline_path"] = baseline_path
     comparison["incremental"] = analysis.get("incremental") or (analysis.get("scope") or {}).get("incremental")
     truncation = truncation_info(analysis.get("scope"))

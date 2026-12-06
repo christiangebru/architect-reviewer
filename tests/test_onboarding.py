@@ -1,0 +1,188 @@
+"""Simpler setup: reviews without a saved baseline, `adre init`, `adre ui`
+helpers, and the no-argument help."""
+import io
+import os
+import shutil
+import socket
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from adre.cli import free_port, main as cli_main, ui_start_url
+from adre.core.review import review_working_tree
+from adre.core.setup import workflow_yaml
+from tests.test_baseline import CLEAN_LAYERED, write_tree
+from tests.test_pr_review import SCRATCH, commit_all, git, init_repo
+
+
+ADMIN_SKIP = {"controllers/admin_controller.py": "from repositories.user_repository import UserRepository\n"}
+
+
+def run_cli(*argv):
+    output = io.StringIO()
+    errors = io.StringIO()
+    with redirect_stdout(output), mock.patch("sys.stderr", new=errors):
+        code = cli_main(list(argv))
+    return code, output.getvalue(), errors.getvalue()
+
+
+class RepoTestCase(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.root = tempfile.mkdtemp(prefix="adre-setup-", dir=SCRATCH)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        write_tree(self.root, CLEAN_LAYERED)
+
+
+class ReviewWithoutBaselineTests(RepoTestCase):
+    def test_uncommitted_changes_are_reviewed_against_the_last_commit(self):
+        init_repo(self.root)
+        commit_all(self.root, "initial")
+        clean = review_working_tree(self.root)
+        self.assertEqual((clean["status"], clean["exit_code"]), ("ok", 0))
+        self.assertEqual(clean["comparison"]["baseline_inferred_from"], "HEAD")
+
+        write_tree(self.root, ADMIN_SKIP)
+        result = review_working_tree(self.root)
+        self.assertEqual(result["exit_code"], 2)
+        self.assertEqual([item["issue_type"] for item in result["comparison"]["drift"]], ["layer_skip"])
+        self.assertIn("the last commit", result["comparison"]["summary"])
+
+        code, output, _ = run_cli("review", self.root)
+        self.assertEqual(code, 2)
+        self.assertIn("No saved baseline: comparing uncommitted changes", output)
+
+    def test_committed_drift_is_not_reported_again(self):
+        init_repo(self.root)
+        write_tree(self.root, ADMIN_SKIP)
+        commit_all(self.root, "already there")
+        self.assertEqual(review_working_tree(self.root)["exit_code"], 0)
+
+    def test_outside_git_a_baseline_is_still_needed(self):
+        outside = tempfile.mkdtemp(prefix="adre-nogit-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        write_tree(outside, CLEAN_LAYERED)
+        self.assertEqual(review_working_tree(outside)["status"], "no_baseline")
+
+    def test_untracked_project_inside_a_repository_is_not_inferred(self):
+        # SCRATCH is inside this repository but not committed.
+        self.assertEqual(review_working_tree(self.root)["status"], "no_baseline")
+
+
+class ParseCacheIgnoreTests(RepoTestCase):
+    def test_cache_is_ignored_by_git_after_an_analysis(self):
+        from adre.analyzers.architecture import analyze_project_architecture
+
+        init_repo(self.root)
+        analyze_project_architecture(self.root)
+        ignore = os.path.join(self.root, ".adre", ".gitignore")
+        with open(ignore, encoding="utf-8") as handle:
+            self.assertIn("parse-cache.json", handle.read())
+        status = git(self.root, ["status", "--porcelain", "--untracked-files=all"])
+        self.assertNotIn("parse-cache.json", status.stdout)
+
+        with open(ignore, "w", encoding="utf-8") as handle:
+            handle.write("# mine\n")
+        analyze_project_architecture(self.root)
+        with open(ignore, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "# mine\n")
+
+
+class InitTests(RepoTestCase):
+    def workflow(self, root=None):
+        return os.path.join(root or self.root, ".github", "workflows", "architecture.yml")
+
+    def test_init_writes_the_workflow_once(self):
+        init_repo(self.root)
+        code, output, _ = run_cli("init", self.root)
+        self.assertEqual(code, 0, output)
+        self.assertIn("ADRE sees this architecture: controllers -> services -> repositories", output)
+        self.assertIn("Created .github/workflows/architecture.yml", output)
+        self.assertIn("git add .github/workflows/architecture.yml", output)
+        with open(self.workflow(), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("uses: christiangebru/architect-reviewer@v0", text)
+        self.assertIn("pull-requests: write", text)
+        self.assertIn("fail-on: high", text)
+        self.assertNotIn("path:", text)
+
+        with open(self.workflow(), "w", encoding="utf-8") as handle:
+            handle.write("custom\n")
+        code, output, _ = run_cli("init", self.root)
+        self.assertIn("already exists; left unchanged", output)
+        with open(self.workflow(), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "custom\n")
+        run_cli("init", self.root, "--force")
+        with open(self.workflow(), encoding="utf-8") as handle:
+            self.assertIn("architect-reviewer@v0", handle.read())
+
+    def test_init_with_baseline(self):
+        init_repo(self.root)
+        code, output, _ = run_cli("init", self.root, "--baseline")
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, ".adre", "baseline.json")))
+        self.assertIn("git add .github/workflows/architecture.yml .adre/baseline.json", output)
+
+    def test_subfolder_project_gets_path_and_root_workflow(self):
+        init_repo(self.root)
+        sub = os.path.join(self.root, "backend")
+        write_tree(sub, CLEAN_LAYERED)
+        self.assertIn("path: backend", workflow_yaml(sub))
+        run_cli("init", sub)
+        self.assertTrue(os.path.isfile(self.workflow()))
+        self.assertFalse(os.path.exists(self.workflow(sub)))
+
+    def test_outside_git_and_without_sources(self):
+        outside = tempfile.mkdtemp(prefix="adre-nogit-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        write_tree(outside, CLEAN_LAYERED)
+        code, output, _ = run_cli("init", outside)
+        self.assertEqual(code, 0)
+        self.assertIn("not a git repository", output)
+        self.assertFalse(os.path.exists(self.workflow(outside)))
+
+        empty = tempfile.mkdtemp(prefix="adre-empty-")
+        self.addCleanup(shutil.rmtree, empty, True)
+        code, output, _ = run_cli("init", empty)
+        self.assertEqual(code, 1)
+        self.assertIn("No Python, JavaScript/TypeScript, Java, Kotlin or Go files", output)
+
+
+class UiHelperTests(RepoTestCase):
+    def test_free_port_skips_a_busy_port(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            taken = busy.getsockname()[1]
+            chosen = free_port("127.0.0.1", taken)
+        self.assertNotEqual(chosen, taken)
+        self.assertGreater(chosen, 0)
+
+    def test_start_url_opens_the_project_dashboard(self):
+        url = ui_start_url("127.0.0.1", 8123, self.root)
+        self.assertTrue(url.startswith("http://127.0.0.1:8123/dashboard?path="))
+        empty = tempfile.mkdtemp(prefix="adre-empty-")
+        self.addCleanup(shutil.rmtree, empty, True)
+        self.assertEqual(ui_start_url("127.0.0.1", 8123, empty), "http://127.0.0.1:8123/")
+        self.assertEqual(ui_start_url("::1", 8123, empty), "http://[::1]:8123/")
+
+    def test_ui_and_web_share_options(self):
+        from adre.cli import build_parser, command_ui
+
+        for name in ("ui", "web"):
+            args = build_parser().parse_args([name, self.root, "--no-browser", "--port", "9001"])
+            self.assertIs(args.func, command_ui)
+            self.assertEqual((args.path, args.port, args.no_browser), (self.root, 9001, True))
+
+
+class HelpTests(unittest.TestCase):
+    def test_no_command_prints_getting_started(self):
+        code, output, _ = run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("adre init", output)
+        self.assertIn("adre ui", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

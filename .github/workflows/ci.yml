@@ -35,10 +35,10 @@ jobs:
       - name: Show Python version
         run: python --version
 
-      # The CLI and engine use only the standard library. The web extra adds
-      # FastAPI for the optional web UI tests.
+      # Installs the web UI too. The engine itself uses only the standard
+      # library (test_packaging checks it imports without FastAPI).
       - name: Install package
-        run: pip install ".[web]"
+        run: pip install .
 
       - name: Run tests
         run: python -m unittest discover -v

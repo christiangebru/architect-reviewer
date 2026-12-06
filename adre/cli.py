@@ -25,6 +25,7 @@ from adre.core.git_intelligence import (
 from adre.core.review import review_working_tree
 from adre.core.github_check import format_github_check, write_github_output, write_step_outputs
 from adre.core.sarif import write_sarif
+from adre.core.setup import git_prefix, git_root, write_workflow
 from adre.core.pr_comment import PRCommentError, comment_context, format_pr_comment, publish_pr_comment
 from adre.core.pr_review import exit_code_for, review_pull_request
 from adre.core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
@@ -130,7 +131,11 @@ def print_architecture(baseline):
 
 def print_review(comparison):
     print_header("Architecture Review")
-    print("Comparing current analysis against the saved baseline.")
+    if comparison.get("baseline_inferred_from"):
+        print("No saved baseline: comparing uncommitted changes with the architecture of the last commit.")
+        print("Run `adre baseline .` and commit .adre/baseline.json to pin today's architecture.")
+    else:
+        print("Comparing current analysis against the saved baseline.")
     print(comparison.get("summary") or "No comparison summary.")
     if (comparison.get("truncation") or {}).get("message"):
         print("Warning: {0}".format(comparison["truncation"]["message"]))
@@ -808,14 +813,44 @@ def command_explain(args):
     return 0
 
 
-def command_web(args):
+DEFAULT_UI_PORT = 8000
+
+
+def free_port(host, preferred):
+    """`preferred` if it is free on `host`, otherwise any free port."""
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    for port in (preferred, 0):
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind((host, port))
+            except OSError:
+                continue
+            return probe.getsockname()[1]
+    return preferred
+
+
+def ui_start_url(host, port, project_path):
+    """Open straight on the project's dashboard when it has source code."""
+    from urllib.parse import quote
+
+    from adre.core.repositories import has_source_files
+
+    display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else ("[{0}]".format(host) if ":" in host else host)
+    base = "http://{0}:{1}".format(display_host, port)
+    if project_path and os.path.isdir(project_path) and has_source_files(project_path):
+        return "{0}/dashboard?path={1}".format(base, quote(os.path.realpath(project_path)))
+    return base + "/"
+
+
+def command_ui(args):
     try:
         import uvicorn
         from adre.web import app
     except ImportError as exc:
         print(
-            "Error: the web UI needs optional dependencies ({0}). "
-            "Install them with: pip install 'adre-cli[web]'".format(exc.name or exc),
+            "Error: the web UI could not load ({0}). Reinstall ADRE with: pip install --upgrade adre-cli".format(exc.name or exc),
             file=sys.stderr,
         )
         return 1
@@ -830,22 +865,105 @@ def command_web(args):
             # Let requests addressed to that host name through the Host check.
             existing = os.environ.get("ADRE_WEB_ALLOWED_HOSTS", "")
             os.environ["ADRE_WEB_ALLOWED_HOSTS"] = ",".join(item for item in (existing, host) if item)
-    uvicorn.run(app, host=host, port=args.port)
+    port = args.port if args.port is not None else free_port(host, DEFAULT_UI_PORT)
+    url = ui_start_url(host, port, getattr(args, "path", None) or ".")
+    print("ADRE is running at {0}".format(url), flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
+    if not args.no_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    uvicorn.run(app, host=host, port=port, log_level="warning")
     return 0
 
 
+command_web = command_ui
+
+
+def command_init(args):
+    project_path = os.path.realpath(args.path)
+    if not os.path.isdir(project_path):
+        print("Error: {0} is not a folder.".format(args.path), file=sys.stderr)
+        return 1
+    analysis = analyze_project_architecture(project_path)
+    architecture = analysis.get("architecture") or {}
+    scope = analysis.get("scope") or {}
+    print_header("ADRE setup")
+    print("Project: {0}".format(project_path))
+    languages = scope.get("languages") or {}
+    print("Source files: {0}{1}".format(
+        scope.get("analyzed_file_count", 0),
+        " ({0})".format(", ".join("{0} {1}".format(name, count) for name, count in sorted(languages.items()))) if languages else "",
+    ))
+    if architecture.get("enough_structure") and architecture.get("summary_path"):
+        print("ADRE sees this architecture: {0}".format(architecture["summary_path"]))
+    else:
+        print("ADRE found no clear layers yet. New import cycles are still checked, and you can declare")
+        print("the layers you want with `adre ui` (Rules page) or .adre/architecture.json.")
+    if not scope.get("analyzed_file_count"):
+        print("\nNo Python, JavaScript/TypeScript, Java, Kotlin or Go files were found here.")
+        return 1
+
+    prefix = git_prefix(project_path)
+    if prefix is None:
+        print("\nThis folder is not a git repository, so there is no pull-request check to add.")
+        print("Save a snapshot to compare against later:  adre baseline .")
+        print("See it visually:                           adre ui")
+        return 0
+
+    to_add = []
+    workflow_file, state = write_workflow(project_path, force=args.force)
+    repo_root = git_root(project_path) or project_path
+    rel_workflow = os.path.relpath(workflow_file, repo_root)
+    if state == "exists":
+        print("\n{0} already exists; left unchanged (use --force to replace it).".format(rel_workflow))
+    else:
+        print("\n{0} {1}: every pull request gets the ADRE check and one".format(
+            "Created" if state == "created" else "Replaced", rel_workflow))
+        print("comment explaining any drift. No baseline is needed: ADRE learns the architecture from your main branch.")
+        to_add.append(rel_workflow)
+    if args.baseline:
+        destination = save_architecture_baseline(architecture)
+        rel_baseline = os.path.relpath(destination, repo_root)
+        print("Saved {0} to pin today's architecture.".format(rel_baseline))
+        to_add.append(rel_baseline)
+
+    print("\nNext:")
+    if to_add:
+        print("  git add {0}".format(" ".join(to_add)))
+        print('  git commit -m "Add ADRE architecture check"')
+        print("  git push")
+    print("  adre ui        # see the architecture and review changes in your browser")
+    return 0
+
+
+GETTING_STARTED = """getting started:
+  adre init            set up the pull-request check in this repository
+  adre ui              open the web UI on this project
+  adre review          check your uncommitted changes
+  adre pr-review main  check this branch the way the pull-request check does
+
+All commands: adre <command> --help"""
+
+
 def build_parser():
-    parser = argparse.ArgumentParser(prog="adre", description="ADRE CLI")
+    parser = argparse.ArgumentParser(
+        prog="adre",
+        description="ADRE: catch architecture drift before it is merged.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=GETTING_STARTED,
+    )
     parser.add_argument(
         "--version",
         action="version",
         version="%(prog)s {0} (analyzer {1})".format(__version__, ANALYZER_VERSION),
     )
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>", title="commands")
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze current code. Does not update the saved baseline.")
     add_max_files_argument(analyze_parser)
-    analyze_parser.add_argument("path")
+    analyze_parser.add_argument("path", nargs="?", default=".", help="Project folder (default: current folder)")
     analyze_parser.add_argument(
         "--select",
         nargs="+",
@@ -861,7 +979,7 @@ def build_parser():
 
     baseline_parser = subparsers.add_parser("baseline", help="Save the current architecture as the accepted baseline")
     add_max_files_argument(baseline_parser)
-    baseline_parser.add_argument("path")
+    baseline_parser.add_argument("path", nargs="?", default=".", help="Project folder (default: current folder)")
     baseline_parser.add_argument("--select", nargs="+", default=None)
     baseline_parser.add_argument("--no-expand", action="store_true")
     baseline_parser.add_argument("--output", help="Baseline JSON path (default: <project>/.adre/baseline.json)")
@@ -870,7 +988,7 @@ def build_parser():
     review_parser = subparsers.add_parser("review", help="Compare current analysis against a saved architecture baseline")
     add_max_files_argument(review_parser)
     add_fail_on_argument(review_parser)
-    review_parser.add_argument("path")
+    review_parser.add_argument("path", nargs="?", default=".", help="Project folder (default: current folder)")
     review_parser.add_argument("--select", nargs="+", default=None)
     review_parser.add_argument("--no-expand", action="store_true")
     review_parser.add_argument("--against", help="Baseline JSON path (default: <project>/.adre/baseline.json)")
@@ -878,7 +996,7 @@ def build_parser():
 
     report_parser = subparsers.add_parser("report", help="Print a terminal architecture report")
     add_max_files_argument(report_parser)
-    report_parser.add_argument("path")
+    report_parser.add_argument("path", nargs="?", default=".", help="Project folder (default: current folder)")
     report_parser.add_argument("--select", nargs="+", default=None)
     report_parser.add_argument("--no-expand", action="store_true")
     report_parser.set_defaults(func=command_report)
@@ -957,12 +1075,27 @@ def build_parser():
     pr_review_parser.add_argument("--comment-file", metavar="PATH", help="Also write the PR comment markdown to PATH")
     pr_review_parser.set_defaults(func=command_pr_check)
 
-    web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre-cli[web]')")
-    add_max_files_argument(web_parser)
-    add_fail_on_argument(web_parser)
-    web_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
-    web_parser.add_argument("--port", type=int, default=8000)
-    web_parser.set_defaults(func=command_web)
+    for name, help_text in (
+        ("ui", "Open the web UI in your browser, on this project's dashboard"),
+        ("web", "Same as ui"),
+    ):
+        ui_parser = subparsers.add_parser(name, help=help_text)
+        ui_parser.add_argument("path", nargs="?", default=".", help="Project to open (default: current folder)")
+        add_max_files_argument(ui_parser)
+        add_fail_on_argument(ui_parser)
+        ui_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
+        ui_parser.add_argument("--port", type=int, default=None, help="Port (default: 8000, or a free one if 8000 is taken)")
+        ui_parser.add_argument("--no-browser", action="store_true", help="Do not open a browser window")
+        ui_parser.set_defaults(func=command_ui)
+
+    init_parser = subparsers.add_parser(
+        "init", help="Set up ADRE in a repository: show the architecture and add the pull-request check"
+    )
+    init_parser.add_argument("path", nargs="?", default=".", help="Project folder (default: current folder)")
+    init_parser.add_argument("--force", action="store_true", help="Replace an existing .github/workflows/architecture.yml")
+    init_parser.add_argument("--baseline", action="store_true", help="Also save .adre/baseline.json to pin today's architecture")
+    add_max_files_argument(init_parser)
+    init_parser.set_defaults(func=command_init)
 
     return parser
 
@@ -992,6 +1125,9 @@ def add_fail_on_argument(parser):
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        return 0
     max_files = getattr(args, "max_files", None)
     if max_files is not None and max_files < 0:
         print("Error: --max-files must be 0 (no limit) or a positive number.", file=sys.stderr)

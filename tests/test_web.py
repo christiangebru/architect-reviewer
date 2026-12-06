@@ -394,36 +394,43 @@ class OnboardingTests(WebTestCase):
 
     def test_checklist_follows_the_setup(self):
         init_repo(self.root)
+        commit_all(self.root, "initial")
         body = self.dashboard()
         self.assertIn("Get started", body)
-        self.assertFalse(self.step_done(body, "baseline"))
-        self.assertFalse(self.step_done(body, "commit"))
+        # In git nothing needs saving: the check and the review work right away.
         self.assertFalse(self.step_done(body, "ci"))
-        self.assertIn('action="/save-baseline"', body)
+        self.assertIn("christiangebru/architect-reviewer@v0", body)
+        self.assertIn("pull-requests: write", body)
+        self.assertIn("Pin today", body)
+        self.assertFalse(self.step_done(body, "baseline"))
 
         self.post("/save-baseline", {"path": self.root})
         body = self.dashboard()
-        self.assertTrue(self.step_done(body, "baseline"))
-        self.assertIn("Not committed yet", body)
-
+        self.assertIn("Saved but not committed", body)
         commit_all(self.root, "baseline")
-        body = self.dashboard()
-        self.assertTrue(self.step_done(body, "commit"))
-        self.assertIn("christiangebru/architect-reviewer@v0", body)
+        self.assertTrue(self.step_done(self.dashboard(), "baseline"))
 
         write_tree(self.root, {".github/workflows/architecture.yml": "steps:\n  - uses: christiangebru/architect-reviewer@v0\n"})
         body = self.dashboard()
         self.assertNotIn("data-onboarding", body)
 
-    def test_no_commit_step_outside_git(self):
+    def test_ci_step_alone_completes_the_checklist(self):
+        init_repo(self.root)
+        write_tree(self.root, {".github/workflows/architecture.yml": "steps:\n  - uses: christiangebru/architect-reviewer@v0\n"})
+        commit_all(self.root, "initial")
+        self.assertNotIn("data-onboarding", self.dashboard())
+
+    def test_outside_git_a_baseline_is_needed(self):
         # The scratch folder lives inside this repository, so use the system temp dir.
         outside = tempfile.mkdtemp(prefix="adre-nogit-")
         self.addCleanup(shutil.rmtree, outside, True)
         write_tree(outside, CLEAN_LAYERED)
         status, _, body = self.get("/dashboard?path={0}".format(outside))
         self.assertEqual(status, 200)
+        # Outside git a saved baseline is required, and there is no PR check.
         self.assertFalse(self.step_done(body, "baseline"))
-        self.assertIsNone(self.step_done(body, "commit"))
+        self.assertIsNone(self.step_done(body, "ci"))
+        self.assertIn("not a git repository", body)
 
     def test_ci_snippet_names_the_subdirectory(self):
         init_repo(self.root)
