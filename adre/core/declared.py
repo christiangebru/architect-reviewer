@@ -311,3 +311,123 @@ def _indirect_findings(declared, current_edges, new_edges, prior_edges, direct_k
         finding["chain_to"] = high
         findings.append(finding)
     return findings
+
+
+# --- Rules editor support (web UI) ---------------------------------------
+
+ROLE_RANK = {"presentation": 0, "application": 1, "data": 2, "domain": 3, "shared": 4}
+
+
+def _cluster_patterns(layer):
+    """Glob patterns covering an inferred layer's files."""
+    name = (layer.get("name") or "").strip("/")
+    files = [_norm_path(item) for item in layer.get("files") or []]
+    if name and files and all(item.startswith(name + "/") for item in files):
+        return [name + "/*"]
+    patterns = []
+    for item in files:
+        directory = os.path.dirname(item)
+        pattern = directory + "/*" if directory else item
+        if pattern not in patterns:
+            patterns.append(pattern)
+    return patterns
+
+
+def _norm_path(value):
+    return (value or "").replace("\\", "/")
+
+
+def draft_declared(architecture):
+    """A starting architecture.json from the inferred layers.
+
+    Layers follow the inferred dependency order (summary path) where known,
+    otherwise their role: presentation, application, data, domain, shared.
+    Layers without a known role are left out for the user to place.
+    """
+    architecture = architecture or {}
+    summary = [item.strip() for item in (architecture.get("summary_path") or "").split("->") if item.strip()]
+    candidates = [layer for layer in architecture.get("layers") or [] if layer.get("role") in ROLE_RANK]
+
+    def order(layer):
+        name = layer.get("name")
+        if name in summary:
+            return (0, summary.index(name), 0)
+        return (1, ROLE_RANK[layer["role"]], name or "")
+
+    layers = []
+    used_names = set()
+    for layer in sorted(candidates, key=order):
+        patterns = _cluster_patterns(layer)
+        if not patterns:
+            continue
+        name = layer["role"] if layer["role"] not in used_names else layer.get("name") or layer["role"]
+        if name in used_names:
+            continue
+        used_names.add(name)
+        layers.append({"name": name, "paths": patterns})
+    return {"layers": layers, "strict": False, "forbidden": []}
+
+
+def declared_to_json(declared):
+    """Parsed rules back to the file format (drops internal keys)."""
+    data = {
+        "layers": [{"name": layer["name"], "paths": list(layer["paths"])} for layer in declared["layers"]],
+        "strict": bool(declared["strict"]),
+    }
+    forbidden = []
+    for rule in declared["forbidden"]:
+        item = {"from": list(rule["from"]), "to": list(rule["to"])}
+        if rule.get("reason"):
+            item["reason"] = rule["reason"]
+        forbidden.append(item)
+    if forbidden:
+        data["forbidden"] = forbidden
+    return data
+
+
+def save_declared(project_root, data):
+    """Validate and write .adre/architecture.json. Returns the parsed rules.
+
+    Raises ValueError (nothing is written) when the rules are invalid.
+    """
+    declared = parse_declared(data, source=declared_rel_path())
+    path = declared_path(project_root)
+    if os.path.islink(path) or os.path.islink(os.path.dirname(path)):
+        raise ValueError("{0} must not be a symlink.".format(declared_rel_path()))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(declared_to_json(declared), handle, indent=2)
+        handle.write("\n")
+    os.replace(temporary, path)
+    return declared
+
+
+def preview_declared(declared, analysis, sample=8):
+    """What the rules mean for the current code.
+
+    layers: [{name, count, sample}] files each layer claims;
+    unassigned: source files no layer claims;
+    violations: current dependencies that break the rules (all of them, as if
+        nothing were in a baseline);
+    """
+    graph = (analysis or {}).get("resolved_graph") or {}
+    files = sorted(set(graph) | {target for targets in graph.values() for target in targets})
+    claimed = {layer["name"]: [] for layer in declared["layers"]}
+    unassigned = []
+    for path in files:
+        layer = layer_of(path, declared)
+        if layer is None:
+            unassigned.append(path)
+        else:
+            claimed[layer["name"]].append(path)
+    violations = check_declared(declared, graph, set())
+    return {
+        "layers": [
+            {"name": layer["name"], "count": len(claimed[layer["name"]]), "sample": claimed[layer["name"]][:sample]}
+            for layer in declared["layers"]
+        ],
+        "file_count": len(files),
+        "unassigned": unassigned,
+        "violations": violations,
+    }
