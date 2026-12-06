@@ -21,7 +21,9 @@ from adre.core.baseline import (
     resolve_baseline_path,
     save_architecture_baseline,
 )
-from adre.core.git_intelligence import run_git
+from adre.core.accepted import accepted_rel_path, add_accepted_entry, suggested_entry
+from adre.core.declared import declared_path
+from adre.core.git_intelligence import run_git, run_git_command
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
 from adre.core.decision_engine import generate_architecture_decisions
@@ -1091,7 +1093,44 @@ def short_issue_explanation(issue):
     return explanation
 
 
-def render_issue_cards(project_path, issues):
+def render_accept_form(project_path, issue, accept):
+    """'Accept with reason': writes one entry to .adre/accepted.json."""
+    entry = suggested_entry(issue)
+    if entry is None:
+        return (
+            '<p class="mt-4 text-xs text-slate-500">Several files joined this cycle at once; '
+            'to accept it, add an entry to <code>{0}</code> by hand.</p>'.format(accepted_rel_path())
+        )
+    hidden = dict(accept, path=project_path, **{"from": entry["from"], "to": entry["to"], "type": entry["type"]})
+    hidden_html = "".join(
+        '<input type="hidden" name="{0}" value="{1}">'.format(escape(name, quote=True), escape(str(value), quote=True))
+        for name, value in hidden.items()
+        if value
+    )
+    return f"""
+                <details class="accept-details mt-4">
+                    <summary class="glass-btn inline-flex cursor-pointer rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Accept with reason</summary>
+                    <form method="post" action="/accept" class="glass mt-3 rounded-xl p-4">
+                        {csrf_input()}{hidden_html}
+                        <p class="text-xs leading-5 text-slate-400">
+                            Records this crossing as intentional in <code>{accepted_rel_path()}</code>
+                            (<span class="font-mono">{escape(entry["from"])} → {escape(entry["to"])}</span>, {escape(entry["type"])}).
+                            It stops failing the review once the file is committed, and reviewers see the reason in the pull request diff.
+                        </p>
+                        <label class="mt-3 block">
+                            <span class="text-xs uppercase tracking-wide text-slate-500">Reason</span>
+                            <textarea name="reason" required maxlength="500" rows="2" placeholder="Why is this allowed? e.g. Admin export reads repositories directly (ARCH-12)"
+                                class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100"></textarea>
+                        </label>
+                        <button type="submit" class="glass-btn source-btn mt-3 rounded-xl px-4 py-2 text-sm font-semibold">Accept exception</button>
+                    </form>
+                </details>
+    """
+
+
+def render_issue_cards(project_path, issues, accept=None):
+    """Issue cards. `accept` (return fields for /accept) adds the
+    'Accept with reason' form; only drift findings get it."""
     if not issues:
         return '<div class="text-sm text-slate-500">No architecture issues detected.</div>'
 
@@ -1164,6 +1203,7 @@ def render_issue_cards(project_path, issues):
                         </button>
                     </div>
                 </div>
+                {render_accept_form(project_path, issue, accept) if accept is not None else ""}
                 <div id="issue-preview-{index}" class="code-preview" data-code-preview>
                     <div class="code-preview-inner">
                         <div class="mb-2 flex items-center justify-between gap-3 text-xs text-slate-500">
@@ -2458,6 +2498,167 @@ def explore(path: str):
     """
 
 
+CI_MARKERS = ("christiangebru/architect-reviewer", "adre pr-check", "adre pr-review")
+
+
+def git_file_state(project_path, file_path):
+    """'committed', 'changed', 'untracked', or None outside a git repository."""
+    try:
+        inside = run_git_command(project_path, ["rev-parse", "--is-inside-work-tree"], check=False, timeout=10)
+        if inside.returncode != 0:
+            return None
+        relative = os.path.relpath(file_path, project_path)
+        tracked = run_git_command(project_path, ["ls-files", "--error-unmatch", "--", relative], check=False, timeout=10)
+        if tracked.returncode != 0:
+            return "untracked"
+        status = run_git_command(project_path, ["status", "--porcelain", "--", relative], check=False, timeout=10)
+        return "changed" if status.stdout.strip() else "committed"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def ci_workflow_uses_adre(project_path):
+    workflows = os.path.join(project_path, ".github", "workflows")
+    try:
+        names = sorted(os.listdir(workflows))
+    except OSError:
+        return False
+    for name in names:
+        if not name.endswith((".yml", ".yaml")):
+            continue
+        try:
+            with open(os.path.join(workflows, name), "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read(200000)
+        except OSError:
+            continue
+        if any(marker in text for marker in CI_MARKERS):
+            return True
+    return False
+
+
+def onboarding_steps(project_path):
+    """The first-run path: save a baseline, commit it, review, gate PRs."""
+    baseline_file = resolve_baseline_path(project_path)
+    has_baseline = os.path.isfile(baseline_file)
+    has_declared = os.path.isfile(declared_path(project_path))
+    git_state = git_file_state(project_path, baseline_file)
+    steps = [{
+        "key": "baseline",
+        "title": "Save the architecture baseline",
+        "detail": "Records how the code is layered today, so later changes are compared against it.",
+        "done": has_baseline or has_declared,
+    }]
+    if git_state is not None and not (has_declared and not has_baseline):
+        commit_detail = {
+            "untracked": "Not committed yet: run git add .adre/baseline.json and commit it on your main branch.",
+            "changed": "The saved baseline has uncommitted changes: commit them on your main branch.",
+        }.get(git_state, "Pull-request checks read the baseline from the base branch, so it must be in git.")
+        steps.append({
+            "key": "commit",
+            "title": "Commit .adre/baseline.json",
+            "detail": commit_detail,
+            "done": has_baseline and git_state == "committed",
+        })
+    steps.append({
+        "key": "review",
+        "title": "Review your current changes",
+        "detail": "Shows drift in the working tree. Fix a finding, or accept it with a reason.",
+        "done": None,
+    })
+    steps.append({
+        "key": "branch",
+        "title": "Review a branch before opening a pull request",
+        "detail": "The same check the GitHub Action runs, on your checked-out branch.",
+        "done": None,
+    })
+    steps.append({
+        "key": "ci",
+        "title": "Check every pull request in CI",
+        "detail": "Add the ADRE GitHub Action so drift fails the pull request.",
+        "done": ci_workflow_uses_adre(project_path),
+    })
+    return steps
+
+
+CI_SNIPPET = """name: Architecture
+on: pull_request
+jobs:
+  adre:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the base commit must be available
+      - uses: christiangebru/architect-reviewer@v0"""
+
+
+def ci_snippet(project_path):
+    """The workflow to add, with `path:` when the project is a subdirectory."""
+    snippet = CI_SNIPPET
+    try:
+        prefix = run_git_command(project_path, ["rev-parse", "--show-prefix"], check=False, timeout=10).stdout.strip().rstrip("/")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        prefix = ""
+    if prefix:
+        snippet += "\n        with:\n          path: {0}".format(prefix)
+    return snippet
+
+
+def render_onboarding(project_path, encoded_path, select=""):
+    steps = onboarding_steps(project_path)
+    trackable = [step for step in steps if step["done"] is not None]
+    if trackable and all(step["done"] for step in trackable):
+        return ""
+    extra = "&select={0}".format(quote(select)) if select else ""
+    actions = {
+        "baseline": post_button(
+            "/save-baseline",
+            {"path": project_path, "select": select or None},
+            "Save baseline",
+            "glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold",
+        ),
+        "review": '<a href="/review?path={0}{1}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Open review</a>'.format(encoded_path, extra),
+        "branch": '<a href="/review-branch?path={0}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review a branch</a>'.format(encoded_path),
+        "ci": '<details class="w-full"><summary class="glass-btn inline-flex cursor-pointer rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Show workflow</summary>'
+              '<p class="mt-3 text-xs text-slate-400">Save as <code>.github/workflows/architecture.yml</code>:</p>'
+              '<pre class="glass mt-2 overflow-x-auto rounded-xl p-3 font-mono text-xs text-slate-200">{0}</pre></details>'.format(escape(ci_snippet(project_path))),
+    }
+    done_count = sum(1 for step in trackable if step["done"])
+    items = []
+    for number, step in enumerate(steps, start=1):
+        if step["done"]:
+            marker = '<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-sm text-emerald-200">✓</span>'
+        else:
+            marker = '<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 text-sm text-slate-300">{0}</span>'.format(number)
+        action = "" if step["done"] else actions.get(step["key"], "")
+        items.append(
+            '<li class="flex gap-4" data-onboarding-step="{key}" data-done="{done}">{marker}<div class="min-w-0 flex-1">'
+            '<div class="font-medium {title_class}">{title}</div>'
+            '<p class="mt-1 text-sm leading-6 text-slate-400">{detail}</p>'
+            '{action}</div></li>'.format(
+                key=escape(step["key"], quote=True),
+                done="yes" if step["done"] else "no",
+                marker=marker,
+                title_class="text-slate-400 line-through" if step["done"] else "text-slate-100",
+                title=escape(step["title"]),
+                detail=escape(step["detail"]),
+                action='<div class="mt-3 flex flex-wrap gap-2">{0}</div>'.format(action) if action else "",
+            )
+        )
+    return f"""
+            <section class="glass glass-card mb-6 p-6" data-onboarding>
+                <div class="flex flex-wrap items-baseline justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-medium uppercase tracking-wide text-white/60">Get started</div>
+                        <h2 class="mt-1 text-xl font-semibold text-white">Protect this repository from architecture drift</h2>
+                    </div>
+                    <div class="text-xs text-slate-500">{done_count} of {len(trackable)} set up</div>
+                </div>
+                <ol class="mt-5 space-y-5">{"".join(items)}</ol>
+            </section>
+    """
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(path: str, select: str = ""):
     project_path = resolve_repository_path(path)
@@ -2577,6 +2778,8 @@ def dashboard(path: str, select: str = ""):
                     </div>
                 </div>
             </section>
+
+            {render_onboarding(project_path, encoded_path, select)}
 
             {scope_html}
 
@@ -2786,8 +2989,46 @@ def render_review_extras(comparison, notes=None):
     return "\n".join(sections)
 
 
+def accepted_notice(state):
+    messages = {
+        "added": "Added to {0}. Commit it on this branch so the pull-request check accepts the finding too.",
+        "exists": "{0} already has that entry.",
+    }
+    if state not in messages:
+        return ""
+    return '<p class="mt-3 rounded-xl border border-emerald-300/30 bg-emerald-950/30 px-4 py-2 text-sm text-emerald-200">{0}</p>'.format(
+        escape(messages[state].format(accepted_rel_path()))
+    )
+
+
+def accept_finding(fields):
+    """Handle the 'Accept with reason' form: write accepted.json, go back."""
+    project_path = resolve_repository_path(fields.get("path", ""))
+    repo_context = ensure_repository_context(project_path)
+    encoded_path = quote(project_path)
+    if fields.get("return_to") == "branch":
+        back = "/review-branch?path={0}&base={1}".format(encoded_path, quote(fields.get("base", "")))
+    else:
+        select = fields.get("select", "")
+        back = "/review?path={0}{1}".format(encoded_path, "&select={0}".format(quote(select)) if select else "")
+    if not os.path.isdir(project_path):
+        return HTMLResponse("Repository not found.", status_code=404)
+    try:
+        state = add_accepted_entry(
+            project_path, fields.get("from", ""), fields.get("to", ""), fields.get("type", ""), fields.get("reason", "")
+        )
+    except (OSError, ValueError) as exc:
+        body = f"""
+            <h1 class="text-3xl font-semibold text-white">Exception not saved</h1>
+            <p class="mt-4 text-sm leading-6 text-rose-200">{escape(str(exc))}</p>
+            <div class="mt-6"><a href="{escape(back, quote=True)}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Back to the review</a></div>
+        """
+        return HTMLResponse(page_shell("Exception not saved", encoded_path, repo_context, body, width="max-w-3xl"), status_code=400)
+    return RedirectResponse("{0}&accepted={1}".format(back, state), status_code=303)
+
+
 @app.get("/review", response_class=HTMLResponse)
-def review_against_baseline(path: str, select: str = ""):
+def review_against_baseline(path: str, select: str = "", accepted: str = ""):
     project_path = resolve_repository_path(path)
     repo_context = ensure_repository_context(project_path)
     encoded_path = quote(project_path)
@@ -2837,7 +3078,7 @@ def review_against_baseline(path: str, select: str = ""):
     else:
         verdict = "No architectural drift versus the saved baseline."
         badge = status_badge("Pass", "pass")
-    issue_cards_html = render_issue_cards(project_path, drift)
+    issue_cards_html = render_issue_cards(project_path, drift, accept={"return_to": "review", "select": select})
     architecture_html = render_architecture_panel(
         analysis.get("architecture"),
         encoded_path,
@@ -2861,6 +3102,7 @@ def review_against_baseline(path: str, select: str = ""):
                 <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
                 <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">{escape(verdict)}</p>
                 {summary_html}
+                {accepted_notice(accepted)}
                 <p class="mt-2 text-xs text-slate-500">
                     What architecture exists: {escape(comparison.get("baseline_summary_path") or "insufficient structure")}
                     · What the current tree looks like: {escape(comparison.get("current_summary_path") or "insufficient structure")}
@@ -2905,7 +3147,7 @@ def suggested_base_ref(project_path):
 
 
 @app.get("/review-branch", response_class=HTMLResponse)
-def review_branch(path: str, base: str = ""):
+def review_branch(path: str, base: str = "", accepted: str = ""):
     """The pull-request review the GitHub Action runs, for the checked-out branch."""
     project_path = resolve_repository_path(path)
     repo_context = ensure_repository_context(project_path)
@@ -2963,11 +3205,12 @@ def review_branch(path: str, base: str = ""):
                     <span class="text-sm text-slate-300">{escape(result.get("summary") or "")}</span>
                 </div>
                 <p class="mt-3 font-mono text-xs text-slate-500">{escape(details)}</p>
+                {accepted_notice(accepted)}
             </section>
             <section class="glass glass-card p-5">
                 <div class="text-sm font-medium text-slate-400">New drift on this branch</div>
                 <div class="mt-5 space-y-4">
-                    {render_issue_cards(project_path, drift) if drift else '<div class="text-sm text-slate-500">No new drift.</div>'}
+                    {render_issue_cards(project_path, drift, accept={"return_to": "branch", "base": base}) if drift else '<div class="text-sm text-slate-500">No new drift.</div>'}
                 </div>
             </section>
             <div class="mt-6 space-y-6">{render_review_extras(result, notes)}</div>
@@ -3729,3 +3972,11 @@ async def save_baseline_post(request: Request):
     if error:
         return error
     return save_baseline(fields.get("path", ""), fields.get("select", ""))
+
+
+@app.post("/accept")
+async def accept_finding_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return accept_finding(fields)

@@ -10,7 +10,16 @@ from contextlib import redirect_stdout
 
 from adre.analyzers.architecture import analyze_project_architecture
 from adre.cli import main as cli_main
-from adre.core.accepted import apply_accepted, parse_accepted, rule_matches
+from adre.core.accepted import (
+    accepted_path,
+    add_accepted_entry,
+    apply_accepted,
+    glob_escape,
+    load_accepted,
+    parse_accepted,
+    rule_matches,
+    suggested_entry,
+)
 from adre.core.baseline import save_architecture_baseline
 from adre.core.github_check import format_github_check
 from adre.core.layers import label_file, persistence_import_hits
@@ -134,6 +143,64 @@ class AcceptedRuleTests(unittest.TestCase):
         self.assertEqual([item["file"] for item in remaining], ["c.py"])
         self.assertEqual(accepted[0]["accepted_by"]["reason"], "because")
         self.assertEqual(accepted[0]["accepted_by"]["entry"], 1)
+
+
+class AcceptedWriterTests(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.root = tempfile.mkdtemp(prefix="adre-accept-", dir=SCRATCH)
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_suggested_entry_matches_only_its_finding(self):
+        findings = [
+            {"issue_type": "layer_skip", "file": "controllers/admin.py", "imported": "repositories/user.py"},
+            {"issue_type": "repository_bypass", "file": "services/report.py", "imported": "sqlite3"},
+            {"issue_type": "indirect_violation", "file": "a/x.py", "imported": "b/y.py",
+             "chain_from": "a/x.py", "chain_to": "c/z.py"},
+            {"issue_type": "cycle", "file": "pkg/a.py", "joined_files": ["pkg/d.py"],
+             "cycle_group": ["pkg/a.py", "pkg/d.py"]},
+        ]
+        for finding in findings:
+            entry = suggested_entry(finding)
+            rule = parse_accepted({"accepted": [dict(entry, reason="r")]})[0]
+            self.assertTrue(rule_matches(rule, finding), finding)
+        other = dict(findings[0], file="controllers/user.py")
+        rule = parse_accepted({"accepted": [dict(suggested_entry(findings[0]), reason="r")]})[0]
+        self.assertFalse(rule_matches(rule, other))
+        self.assertIsNone(suggested_entry(dict(findings[3], joined_files=["pkg/d.py", "pkg/e.py"])))
+
+    def test_glob_characters_in_paths_are_escaped(self):
+        self.assertEqual(glob_escape("app/[id]/page.ts"), "app/[[]id]/page.ts")
+        rule = parse_accepted({"accepted": [{"from": glob_escape("app/[id]/page.ts"), "reason": "r"}]})[0]
+        self.assertTrue(rule_matches(rule, {"issue_type": "layer_skip", "file": "app/[id]/page.ts", "imported": "x"}))
+        self.assertFalse(rule_matches(rule, {"issue_type": "layer_skip", "file": "app/i/page.ts", "imported": "x"}))
+
+    def test_add_creates_appends_and_deduplicates(self):
+        self.assertEqual(add_accepted_entry(self.root, "a.py", "b.py", "layer_skip", " first "), "added")
+        self.assertEqual(add_accepted_entry(self.root, "a.py", "b.py", "layer_skip", "again"), "exists")
+        self.assertEqual(add_accepted_entry(self.root, "c.py", "*", "cycle", "second"), "added")
+        rules = load_accepted(self.root)
+        self.assertEqual([(rule["from"], rule["reason"]) for rule in rules], [("a.py", "first"), ("c.py", "second")])
+
+    def test_add_keeps_other_settings(self):
+        write_tree(self.root, {".adre/accepted.json": json.dumps({"fail_on_stale": True, "accepted": []})})
+        add_accepted_entry(self.root, "a.py", "*", "layer_skip", "r")
+        with open(accepted_path(self.root), encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertIs(data["fail_on_stale"], True)
+        self.assertEqual(len(data["accepted"]), 1)
+
+    def test_add_rejects_bad_input_and_never_overwrites_a_broken_file(self):
+        for args in (("a.py", "*", "layer_skip", "  "), ("a.py", "*", "made_up", "r"),
+                     ("", "*", "layer_skip", "r"), ("a.py", "*", "layer_skip", "x" * 501)):
+            with self.assertRaises(ValueError, msg=args):
+                add_accepted_entry(self.root, *args)
+        self.assertFalse(os.path.exists(accepted_path(self.root)))
+        write_tree(self.root, {".adre/accepted.json": "{broken"})
+        with self.assertRaises(ValueError):
+            add_accepted_entry(self.root, "a.py", "*", "layer_skip", "r")
+        with open(accepted_path(self.root), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "{broken")
 
 
 class AcceptedPullRequestTests(unittest.TestCase):
