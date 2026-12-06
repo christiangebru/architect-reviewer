@@ -28,7 +28,7 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 - **(fixed) Naming.** One name, ADRE: command `adre`, package `adre-cli` (`adre` is taken on PyPI), config directory `.adre/`.
 - **Scope sprawl.** `evolution`, `stability`, `decisions`, `explain`, `history`, `git-drift`, `blame-architecture`, `report` and a 0–100 "architecture score" (70/100 for an empty project) are not part of the drift workflow and dilute it.
 - **Web UI.** `adre/web.py` is 3,400 lines of inline HTML/CSS. **(fixed)** State-changing actions are token-protected POSTs behind a localhost/cross-site guard, and review results now match the CLI (shared `adre.core.review`). **(fixed)** Guided workflow: a dashboard checklist and "Accept with reason" on findings. **(fixed)** Visual rules editor for `.adre/architecture.json`. Still open: templates instead of inline HTML.
-- **(fixed) No releases.** Published on PyPI as `adre-cli` (v0.1.0, v0.2.0) with tagged GitHub releases and a moving `v0` action tag.
+- **(fixed) No releases.** Published on PyPI as `adre-cli` (v0.1.0 to v0.3.0) with tagged GitHub releases and a moving `v0` action tag.
 - **(fixed) CI feedback is check-only.** The action now keeps one PR comment, updated on every push, explaining each finding and how to fix or accept it.
 - **CI cost.** The parse cache is local only, so every CI run parses the head tree and the base tree from scratch.
 

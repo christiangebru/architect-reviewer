@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the base commit and merge base must exist
-      - uses: christiangebru/architect-reviewer@v0.2.0  # or @v0 for the latest 0.x, or a commit SHA
+      - uses: christiangebru/architect-reviewer@v0.3.0  # or @v0 for the latest 0.x, or a commit SHA
         with:
           path: .                 # project directory inside the repository
 ```
@@ -208,7 +208,7 @@ The action compares the checked-out PR tree with the base commit, using `.adre/b
 To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
 
 ```yaml
-      - uses: christiangebru/architect-reviewer@v0.2.0
+      - uses: christiangebru/architect-reviewer@v0.3.0
         id: adre
         with:
           sarif-file: adre.sarif
