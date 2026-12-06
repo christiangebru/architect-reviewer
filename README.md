@@ -144,6 +144,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write   # lets ADRE keep one explanatory comment on the PR
 
 jobs:
   drift:
@@ -167,9 +168,12 @@ The action compares the checked-out PR tree with the base commit, using `.adre/b
 | `baseline` | base commit's `.adre/baseline.json` | Baseline file |
 | `sarif-file` | (none) | Also write SARIF 2.1.0 here |
 | `max-files` | `5000` | Most source files to analyze; `0` = no limit |
+| `comment` | `true` | Keep one ADRE comment on the PR, updated on every push; `false` to turn off |
 | `fail-on` | `low` | Lowest severity that fails: `critical`, `high`, `medium`, `low`, or `none` (report only) |
 | `python-version` | `3.12` | Python used to run ADRE |
 | `setup-python` | `true` | `false` uses the runner's Python |
+
+**PR comment.** With `pull-requests: write`, the action keeps a single comment on the pull request and edits it on every push instead of adding new ones. Each finding is explained in plain language (what happened, why it matters, how to fix it) with a ready-to-paste `.adre/accepted.json` entry for intentional crossings; warnings, accepted and stale exceptions are folded away. A clean PR gets no comment; a PR whose findings were fixed sees the comment flip to passed. Without the permission, or on pull requests from forks (read-only token), the comment is skipped with a warning and the check result is unchanged. Outside the action: `adre pr-review … --comment` (uses `GITHUB_TOKEN`) or `--comment-file comment.md` to get the markdown.
 
 To show findings in GitHub code scanning, write SARIF and upload it even when the check fails (needs `security-events: write`; private repositories need GitHub Advanced Security):
 

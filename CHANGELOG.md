@@ -6,6 +6,10 @@ The package version (`adre --version`) is separate from the analyzer version sho
 
 ## [Unreleased]
 
+### PR comment
+- The action keeps one comment on the pull request, updated in place on every push (found by a hidden marker). Each finding gets a plain-language explanation (what happened, why it matters, how to fix it) and a ready-to-paste `.adre/accepted.json` entry; warnings, accepted and stale exceptions are folded into collapsible sections. Clean PRs get no comment; fixed PRs see it flip to passed.
+- Needs `permissions: pull-requests: write`. Without it, or on fork PRs, the comment is skipped with a warning and never changes the check result. New action inputs `comment` (default `true`) and `github-token`; CLI flags `--comment` and `--comment-file`.
+
 ### Severity threshold
 - New `fail-on` setting: `--fail-on critical|high|medium|low|none` on `review`, `pr-review`, `pr-check` and `web`, the `ADRE_FAIL_ON` environment variable, or the action's `fail-on` input. Default `low` keeps today's behavior (every finding fails).
 - Findings below the threshold are reported as warnings: a "Warnings" section in the check summary, `::warning` annotations, SARIF results with level `note`, `warnings` in JSON, a new `warning-count` action output, and a "Pass with warnings" verdict in the web UI. `none` reports everything and fails on nothing.

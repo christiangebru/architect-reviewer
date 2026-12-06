@@ -25,6 +25,7 @@ from adre.core.git_intelligence import (
 from adre.core.review import review_working_tree
 from adre.core.github_check import format_github_check, write_github_output, write_step_outputs
 from adre.core.sarif import write_sarif
+from adre.core.pr_comment import PRCommentError, comment_context, format_pr_comment, publish_pr_comment
 from adre.core.pr_review import exit_code_for, review_pull_request
 from adre.core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
 from adre.core.stability_intelligence import analyze_architecture_stability
@@ -754,7 +755,30 @@ def command_pr_check(args):
         else:
             write_github_output(result)
         write_step_outputs(result, sarif_path)
+    comment_file = getattr(args, "comment_file", None)
+    if comment_file:
+        with open(comment_file, "w", encoding="utf-8") as handle:
+            handle.write(format_pr_comment(result))
+    if getattr(args, "comment", False):
+        post_pr_comment(result, json_output=getattr(args, "format", "text") == "json")
     return exit_code_for(result)
+
+
+def post_pr_comment(result, json_output=False):
+    """Create or update the sticky PR comment. Problems are warnings: the
+    comment never changes the check result."""
+    try:
+        action, url = publish_pr_comment(result, *comment_context())
+    except PRCommentError as exc:
+        message = "PR comment not posted: {0}".format(exc)
+        if os.environ.get("GITHUB_ACTIONS"):
+            # Workflow command; stdout stays pure JSON with --format json.
+            print("::warning title=ADRE::{0}".format(message.replace("\n", " ")), file=sys.stderr if json_output else sys.stdout)
+        else:
+            print("Warning: {0}".format(message), file=sys.stderr)
+        return
+    if action != "skipped":
+        print("PR comment {0}: {1}".format(action, url), file=sys.stderr)
 
 
 def command_evolution(args):
@@ -908,6 +932,12 @@ def build_parser():
     pr_check_parser.add_argument("--against", help="Baseline JSON path (default: base ref .adre/baseline.json)")
     pr_check_parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
     pr_check_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
+    pr_check_parser.add_argument(
+        "--comment",
+        action="store_true",
+        help="In GitHub Actions, create or update one ADRE comment on the pull request (needs pull-requests: write)",
+    )
+    pr_check_parser.add_argument("--comment-file", metavar="PATH", help="Also write the PR comment markdown to PATH")
     pr_check_parser.set_defaults(func=command_pr_check)
 
     pr_review_parser = subparsers.add_parser("pr-review", help="Same as pr-check: compare a PR against the accepted baseline")
@@ -919,6 +949,12 @@ def build_parser():
     pr_review_parser.add_argument("--against", default=None)
     pr_review_parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
     pr_review_parser.add_argument("--sarif", metavar="PATH", help="Also write findings as SARIF 2.1.0 to PATH")
+    pr_review_parser.add_argument(
+        "--comment",
+        action="store_true",
+        help="In GitHub Actions, create or update one ADRE comment on the pull request (needs pull-requests: write)",
+    )
+    pr_review_parser.add_argument("--comment-file", metavar="PATH", help="Also write the PR comment markdown to PATH")
     pr_review_parser.set_defaults(func=command_pr_check)
 
     web_parser = subparsers.add_parser("web", help="Start the local web UI (needs: pip install 'adre-cli[web]')")

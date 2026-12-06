@@ -43,6 +43,18 @@ inputs:
       instead of passing.
     required: false
     default: ""
+  comment:
+    description: >-
+      Create or update one ADRE comment on the pull request with each finding
+      explained. Needs `permissions: pull-requests: write`; without it (or on
+      PRs from forks) the comment is skipped with a warning. Set to "false"
+      to turn it off.
+    required: false
+    default: "true"
+  github-token:
+    description: Token used to write the PR comment.
+    required: false
+    default: ${{ github.token }}
   python-version:
     description: Python version used to run ADRE (3.9 or newer).
     required: false
@@ -89,6 +101,8 @@ runs:
         ADRE_SARIF: ${{ inputs.sarif-file }}
         ADRE_MAX_FILES: ${{ inputs.max-files }}
         ADRE_FAIL_ON: ${{ inputs.fail-on }}
+        ADRE_COMMENT: ${{ inputs.comment }}
+        ADRE_GITHUB_TOKEN: ${{ inputs.github-token }}
       run: |
         if [ -z "$ADRE_BASE" ]; then
           echo "::error title=ADRE::No base commit. Run on pull_request events or set the 'base' input."
@@ -101,6 +115,7 @@ runs:
         args=(pr-review "$ADRE_BASE" "$ADRE_HEAD" --path "$ADRE_PATH")
         if [ -n "$ADRE_BASELINE" ]; then args+=(--against "$ADRE_BASELINE"); fi
         if [ -n "$ADRE_SARIF" ]; then args+=(--sarif "$ADRE_SARIF"); fi
+        if [ "$ADRE_COMMENT" = "true" ] && [ -n "$GITHUB_EVENT_PATH" ]; then args+=(--comment); fi
         py="$(command -v python3 || command -v python)"
         if [ -z "$py" ]; then
           echo "::error title=ADRE::Python 3.9+ is required on the runner."
