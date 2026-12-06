@@ -4,7 +4,9 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-06
+
+Setup is one command and a push: no baseline is needed, `adre init` adds the pull-request check, and `adre ui` opens the web UI on your project.
 
 ### Simpler setup
 - **No baseline needed.** Without a committed `.adre/baseline.json`, pull-request reviews learn the architecture from the base branch, and `adre review` / the web review learn it from the last commit (reviewing uncommitted changes). A committed baseline still takes precedence and pins the architecture. `BASELINE_REQUIRED` now only appears for a missing `--against` file or when the base branch cannot be analyzed.
