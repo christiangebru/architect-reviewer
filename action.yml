@@ -29,6 +29,13 @@ inputs:
     description: If set, also write findings as SARIF 2.1.0 to this path (for github/codeql-action/upload-sarif).
     required: false
     default: ""
+  max-files:
+    description: >-
+      Most source files to analyze (default 5000; 0 = no limit). If a pull
+      request changes a file past the limit, the check reports INCOMPLETE
+      instead of passing.
+    required: false
+    default: ""
   python-version:
     description: Python version used to run ADRE (3.9 or newer).
     required: false
@@ -40,7 +47,7 @@ inputs:
 
 outputs:
   status:
-    description: PASS, DRIFT, BASELINE_REQUIRED, BASELINE_INVALID or ERROR.
+    description: PASS, DRIFT, INCOMPLETE, BASELINE_REQUIRED, BASELINE_INVALID or ERROR.
     value: ${{ steps.review.outputs.status }}
   drift-count:
     description: Number of new drift findings.
@@ -70,6 +77,7 @@ runs:
         ADRE_HEAD: ${{ inputs.head || github.sha }}
         ADRE_BASELINE: ${{ inputs.baseline }}
         ADRE_SARIF: ${{ inputs.sarif-file }}
+        ADRE_MAX_FILES: ${{ inputs.max-files }}
       run: |
         if [ -z "$ADRE_BASE" ]; then
           echo "::error title=ADRE::No base commit. Run on pull_request events or set the 'base' input."

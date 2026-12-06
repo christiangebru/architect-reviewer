@@ -2941,6 +2941,19 @@ def render_review_extras(comparison, notes=None):
     information `adre review` and the GitHub check show."""
     comparison = comparison or {}
     sections = []
+    truncation = comparison.get("truncation") or {}
+    if truncation:
+        unreviewed = truncation.get("unreviewed_changed_files") or []
+        listing = (
+            '<div class="mt-2 break-all font-mono text-xs text-amber-100/80">Not reviewed: {0}</div>'.format(
+                escape(", ".join(unreviewed[:20]) + (" …" if len(unreviewed) > 20 else ""))
+            )
+            if unreviewed else ""
+        )
+        sections.append(
+            '<div class="rounded-xl border border-amber-300/30 bg-amber-950/30 px-4 py-3 text-sm leading-6 text-amber-200" data-truncation>'
+            '{0}{1}</div>'.format(escape(truncation.get("message") or "The analysis hit the file limit."), listing)
+        )
     rule_lines = []
     if comparison.get("declared_rules"):
         rule_lines.append("Declared architecture from <code>.adre/architecture.json</code> is applied.")

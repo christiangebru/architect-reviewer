@@ -240,6 +240,14 @@ class ReviewParityTests(WebTestCase):
         self.assertEqual(status, 400)
         self.assertIn("Review could not run", body)
 
+    def test_file_limit_warning_is_shown(self):
+        self.post("/save-baseline", {"path": self.root})
+        with mock.patch.dict(os.environ, {"ADRE_MAX_FILES": "2"}):
+            status, body = self.review()
+        self.assertEqual(status, 200)
+        self.assertIn("data-truncation", body)
+        self.assertIn("Only the first 2 of 3 source files were analyzed", body)
+
     def test_no_baseline_page(self):
         status, body = self.review()
         self.assertEqual(status, 404)

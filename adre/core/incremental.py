@@ -157,7 +157,8 @@ def _cache_payload(record, depends_on=None):
 
 def build_incremental_index(project_root, rules=None, persist_cache=True, reuse_cache=True):
     del rules
-    files, truncated, unsupported = collect_source_files(project_root)
+    file_stats = {}
+    files, truncated, unsupported = collect_source_files(project_root, stats=file_stats)
     cache, cache_reason = load_parse_cache(project_root) if reuse_cache else (None, "cache disabled")
     cached_files = (cache or {}).get("files") or {}
     dependency_graph = {}
@@ -238,6 +239,9 @@ def build_incremental_index(project_root, rules=None, persist_cache=True, reuse_
     })
     return dependency_graph, {
         "truncated": truncated,
+        "max_files": file_stats.get("max_files"),
+        "total_files": file_stats.get("total_files", len(files)),
+        "skipped_files": file_stats.get("skipped_files", 0),
         "unsupported_files": unsupported,
         "incremental": incremental,
         "persist_cache": persist_cache,

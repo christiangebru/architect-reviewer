@@ -1,6 +1,6 @@
 import os
 
-from adre.core.pr_review import BASELINE_INVALID, BASELINE_REQUIRED, DRIFT, ERROR, PASS
+from adre.core.pr_review import BASELINE_INVALID, BASELINE_REQUIRED, DRIFT, ERROR, INCOMPLETE, PASS
 
 
 def _accepted_lines(result):
@@ -37,6 +37,20 @@ def _accepted_lines(result):
     return lines
 
 
+def _truncation_lines(result):
+    truncation = result.get("truncation") or {}
+    if not truncation:
+        return []
+    lines = ["", "> **Warning:** {0}".format(truncation.get("message") or "The analysis hit the file limit.")]
+    unreviewed = truncation.get("unreviewed_changed_files") or []
+    if unreviewed:
+        lines.extend(["", "Changed files that were not reviewed ({0}):".format(len(unreviewed))])
+        lines.extend("- `{0}`".format(path) for path in unreviewed[:20])
+        if len(unreviewed) > 20:
+            lines.append("- and {0} more".format(len(unreviewed) - 20))
+    return lines
+
+
 def format_github_check(result):
     status = result.get("status") or ERROR
     drift = result.get("drift") or []
@@ -51,6 +65,19 @@ def format_github_check(result):
             "",
             "Established architecture: `{0}`".format(established),
         ])
+        lines.extend(_truncation_lines(result))
+        lines.extend(_accepted_lines(result))
+        return "\n".join(lines).strip() + "\n"
+
+    if status == INCOMPLETE:
+        lines.extend([
+            "**INCOMPLETE**",
+            "",
+            result.get("summary") or "Some changed files were not reviewed.",
+            "",
+            "In the GitHub Action, set the `max-files` input (for example `max-files: 20000`, or `0` for no limit).",
+        ])
+        lines.extend(_truncation_lines(result))
         lines.extend(_accepted_lines(result))
         return "\n".join(lines).strip() + "\n"
 
@@ -121,6 +148,7 @@ def format_github_check(result):
     lines.append(
         "To accept an intentional crossing, add an entry with a reason to `.adre/accepted.json`."
     )
+    lines.extend(_truncation_lines(result))
     lines.extend(_accepted_lines(result))
     return "\n".join(lines).strip() + "\n"
 
@@ -209,4 +237,8 @@ def write_github_output(result, markdown=None):
             pass
     for item in github_annotations(result):
         print(workflow_command(item))
+    truncation = result.get("truncation") or {}
+    if truncation:
+        level = "error" if result.get("status") == INCOMPLETE else "warning"
+        print("::{0} title=ADRE file limit::{1}".format(level, _escape_data(truncation.get("message") or "")))
     return markdown

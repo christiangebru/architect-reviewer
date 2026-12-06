@@ -15,7 +15,7 @@ Status as of December 2026. Items marked **(fixed)** were done in the same chang
 ## Known problems
 
 ### Correctness and trust
-- **Silent truncation.** Repositories over 5,000 source files are cut off (`MAX_ANALYZED_FILES`) and `pr-review` does not say so in the check output. A PR that touches a file past the cut-off is never reviewed.
+- **(fixed) Silent truncation.** The 5,000-file limit is now configurable (`--max-files`, `ADRE_MAX_FILES`, action input `max-files`), every output reports how many files were left out, and a PR that changes a file past the limit gets `INCOMPLETE` (exit 4) instead of `PASS`.
 - **Scoped baselines.** A baseline saved with `--select` is compared against a full-repository analysis, so every out-of-scope edge looks new.
 - **Hard-coded exclusions.** `tests/`, `scripts/`-like folders, `examples/`, `docs/`, `migrations/` and others are skipped with no way to include or exclude paths per repository.
 - **Every finding blocks.** `unexpected_dependency` (medium, inferred) fails the check exactly like a `cycle` (critical). There is no severity threshold.

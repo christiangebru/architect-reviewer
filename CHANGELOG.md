@@ -6,6 +6,11 @@ The package version (`adre --version`) is separate from the analyzer version sho
 
 ## [Unreleased]
 
+### Large repositories
+- The source-file limit (default 5,000) is configurable with `--max-files N` on every analysis command, the `ADRE_MAX_FILES` environment variable, or the action's `max-files` input (`0` = no limit).
+- When the limit cuts a project short, the CLI, PR check summary, workflow annotations, SARIF (`invocations[].toolExecutionNotifications`), JSON (`truncation`) and web review pages all say how many files were left out.
+- New PR status `INCOMPLETE` (exit 4): a pull request that changes a source file past the limit no longer passes silently; the check lists the unreviewed files.
+
 ### Web UI
 - **Accept with reason** on each drift finding (working-tree and branch review) writes the narrowest matching entry to `.adre/accepted.json`, with the reason you give. Existing settings and entries are kept, duplicates are skipped, and an invalid file is never overwritten.
 - **Get started** checklist on the dashboard: save the baseline, commit it, review your changes, review a branch, and add the GitHub Action (with a ready-to-copy workflow). Steps tick off from the repository state, and the checklist disappears once everything is set up.
