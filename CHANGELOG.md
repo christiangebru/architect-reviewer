@@ -4,7 +4,9 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-07
+
+Start from the web UI: `adre` opens your browser with the projects on your computer listed.
 
 ### Start from the web UI
 - **`adre` opens the web UI.** Typed on its own in a terminal, `adre` starts the web UI and opens your browser: on the current project when you are inside one, otherwise on the project list. `adre --help` (or `adre` with its output piped) still prints the command list.
