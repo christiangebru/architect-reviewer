@@ -37,3 +37,6 @@ version = { attr = "adre.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["adre", "adre.*"]
+
+[tool.setuptools.package-data]
+adre = ["static/*.css"]

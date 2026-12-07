@@ -306,9 +306,9 @@ def open_result_page(title, message, file_path=None, line=None, vscode_available
             {retry_vscode_html}
         </div>
         <div class="mt-4 glass rounded-xl px-4 py-3">
-            <div class="text-xs uppercase tracking-wide text-slate-500">Source path</div>
+            <div class="text-xs uppercase tracking-wide text-slate-400">Source path</div>
             <div class="mt-2 break-all font-mono text-sm text-slate-200">{escape(file_path)}</div>
-            <div class="mt-2 text-xs text-slate-500">Line {escape(str(safe_line))}</div>
+            <div class="mt-2 text-xs text-slate-400">Line {escape(str(safe_line))}</div>
         </div>
         """
         if show_vscode_help:
@@ -327,8 +327,8 @@ def open_result_page(title, message, file_path=None, line=None, vscode_available
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{escape(title)}</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(quote(default_repository_path()))}
@@ -1185,7 +1185,7 @@ def render_accept_form(project_path, issue, accept):
     entry = suggested_entry(issue)
     if entry is None:
         return (
-            '<p class="mt-4 text-xs text-slate-500">Several files joined this cycle at once; '
+            '<p class="mt-4 text-xs text-slate-400">Several files joined this cycle at once; '
             'to accept it, add an entry to <code>{0}</code> by hand.</p>'.format(accepted_rel_path())
         )
     hidden = dict(accept, path=project_path, **{"from": entry["from"], "to": entry["to"], "type": entry["type"]})
@@ -1205,7 +1205,7 @@ def render_accept_form(project_path, issue, accept):
                             It stops failing the review once the file is committed, and reviewers see the reason in the pull request diff.
                         </p>
                         <label class="mt-3 block">
-                            <span class="text-xs uppercase tracking-wide text-slate-500">Reason</span>
+                            <span class="text-xs uppercase tracking-wide text-slate-400">Reason</span>
                             <textarea name="reason" required maxlength="500" rows="2" placeholder="Why is this allowed? e.g. Admin export reads repositories directly (ARCH-12)"
                                 class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100"></textarea>
                         </label>
@@ -1219,7 +1219,7 @@ def render_issue_cards(project_path, issues, accept=None):
     """Issue cards. `accept` (return fields for /accept) adds the
     'Accept with reason' form; only drift findings get it."""
     if not issues:
-        return '<div class="text-sm text-slate-500">No architecture issues detected.</div>'
+        return '<div class="text-sm text-slate-400">No architecture issues detected.</div>'
 
     cards = []
     for index, issue in enumerate(issues[:12], start=1):
@@ -1248,7 +1248,7 @@ def render_issue_cards(project_path, issues, accept=None):
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-3">
-                            <h3 class="text-base font-semibold text-slate-100">{escape(issue_title(issue))}</h3>
+                            <h3 class="text-base font-semibold text-slate-100">{escape(FINDING_TITLES.get(issue.get("issue_type")) or issue_title(issue))}</h3>
                             <span class="severity-badge severity-{escape(severity)}">{escape(severity)}</span>
                             <span class="glass-btn rounded-xl px-3 py-1 text-xs text-slate-200">{escape(kind_label)}</span>
                             {f'<span class="text-xs text-slate-400">Confidence {escape(confidence_label)}</span>' if confidence_label else ""}
@@ -1258,15 +1258,15 @@ def render_issue_cards(project_path, issues, accept=None):
                         {f'<div class="mt-2 text-xs text-slate-400">Changed: {changed}</div>' if changed else ""}
                         <div class="mt-4 grid gap-3 text-sm text-slate-400 md:grid-cols-2">
                             <div>
-                                <div class="text-xs uppercase tracking-wide text-slate-500">Evidence</div>
-                                <div class="mt-2 space-y-1">{evidence_html or '<div class="text-xs text-slate-500">No extra evidence attached.</div>'}</div>
+                                <div class="text-xs uppercase tracking-wide text-slate-400">Evidence</div>
+                                <div class="mt-2 space-y-1">{evidence_html or '<div class="text-xs text-slate-400">No extra evidence attached.</div>'}</div>
                             </div>
                             <div>
-                                <div class="text-xs uppercase tracking-wide text-slate-500">Established</div>
+                                <div class="text-xs uppercase tracking-wide text-slate-400">Established</div>
                                 <div class="mt-2 font-mono text-xs text-slate-300">{pattern or "Not inferred"}</div>
                             </div>
                         </div>
-                        <div class="mt-3 text-xs text-slate-500">Affected files: {affected_html}</div>
+                        <div class="mt-3 text-xs text-slate-400">Affected files: {affected_html}</div>
                         {f'<p class="mt-3 max-w-3xl text-sm leading-6 text-slate-400">Reason: {why}</p>' if why else ""}
                     </div>
                     <div class="flex shrink-0 flex-wrap gap-2">
@@ -1293,7 +1293,7 @@ def render_issue_cards(project_path, issues, accept=None):
                 {render_accept_form(project_path, issue, accept) if accept is not None else ""}
                 <div id="issue-preview-{index}" class="code-preview" data-code-preview>
                     <div class="code-preview-inner">
-                        <div class="mb-2 flex items-center justify-between gap-3 text-xs text-slate-500">
+                        <div class="mb-2 flex items-center justify-between gap-3 text-xs text-slate-400">
                             <span>Lines {preview["line_start"]}-{preview["line_end"]}</span>
                             <span>Highlighted line {preview["highlight_start"]}</span>
                         </div>
@@ -1340,27 +1340,27 @@ def render_scope_panel(scope, encoded_path, select_value=""):
         <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
             <div>
                 <div class="text-sm font-medium text-slate-400">What was analyzed</div>
-                <p class="mt-2 text-sm leading-6 text-slate-500">
+                <p class="mt-2 text-sm leading-6 text-slate-400">
                     Indexed {scope.get("indexed_file_count", 0)} files and analyzed {scope.get("analyzed_file_count", 0)} files ({escape(language_text)}).
                 </p>
             </div>
-            <div class="text-xs text-slate-500">{escape(scope.get("selection_mode", "repository"))}</div>
+            <div class="text-xs text-slate-400">{escape(scope.get("selection_mode", "repository"))}</div>
         </div>
         <div class="mt-4 grid gap-3 text-sm text-slate-300 md:grid-cols-3">
             <div class="glass rounded-xl px-4 py-3">
-                <div class="text-xs uppercase tracking-wide text-slate-500">Selected</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Selected</div>
                 <div class="mt-2 break-all font-mono text-xs">{escape(selected)}</div>
             </div>
             <div class="glass rounded-xl px-4 py-3">
-                <div class="text-xs uppercase tracking-wide text-slate-500">Expanded from dependencies</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Expanded from dependencies</div>
                 <div class="mt-2 break-all font-mono text-xs">{escape(expanded)}</div>
             </div>
             <div class="glass rounded-xl px-4 py-3">
-                <div class="text-xs uppercase tracking-wide text-slate-500">Parse errors</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Parse errors</div>
                 <div class="mt-2">{scope.get("parse_errors", 0)}</div>
             </div>
         </div>
-        <div class="mt-3 grid gap-3 text-xs text-slate-500 md:grid-cols-2">
+        <div class="mt-3 grid gap-3 text-xs text-slate-400 md:grid-cols-2">
             <div>Unsupported files: {scope.get("unsupported_files", 0)}</div>
             <div>Excluded: {escape(", ".join((scope.get("excluded_directories") or [])[:8]))}</div>
         </div>
@@ -1377,7 +1377,7 @@ def render_scope_panel(scope, encoded_path, select_value=""):
                 Analyze selection
             </button>
         </form>
-        <p class="mt-3 text-xs leading-5 text-slate-500">
+        <p class="mt-3 text-xs leading-5 text-slate-400">
             Enter files or directories relative to the repository. Related imports are included automatically.
         </p>
     </section>
@@ -1408,7 +1408,7 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
                 <div class="font-semibold text-slate-100">{name}</div>
                 <div class="text-xs text-slate-400">{role} · {confidence:.0%}</div>
             </div>
-            <div class="mt-2 text-xs leading-5 text-slate-500">{evidence}</div>
+            <div class="mt-2 text-xs leading-5 text-slate-400">{evidence}</div>
         </div>
         """.format(
             name=escape(layer.get("name") or ""),
@@ -1417,11 +1417,11 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
             evidence=escape(((layer.get("evidence") or [{}])[0].get("detail") if layer.get("evidence") else "") or layer.get("classification") or ""),
         )
         for layer in layers[:8]
-    ) or '<div class="text-sm text-slate-500">No named layers were established from this scope.</div>'
+    ) or '<div class="text-sm text-slate-400">No named layers were established from this scope.</div>'
 
     direction_html = "\n".join(
         """
-        <div class="font-mono text-xs text-slate-300">{source} → {target} <span class="text-slate-500">({mark}, {count})</span></div>
+        <div class="font-mono text-xs text-slate-300">{source} → {target} <span class="text-slate-400">({mark}, {count})</span></div>
         """.format(
             source=escape(item.get("source") or ""),
             target=escape(item.get("target") or ""),
@@ -1429,14 +1429,14 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
             count=item.get("count", 0),
         )
         for item in (baseline.get("directions") or [])[:10]
-    ) or '<div class="text-sm text-slate-500">No cross-layer directions observed.</div>'
+    ) or '<div class="text-sm text-slate-400">No cross-layer directions observed.</div>'
 
     pattern_html = "\n".join(
         """
         <div class="glass rounded-xl px-4 py-3">
             <div class="font-semibold text-slate-100">{name}</div>
             <div class="mt-1 text-xs text-slate-400">{classification} · {confidence:.0%}</div>
-            <div class="mt-2 text-xs leading-5 text-slate-500">{evidence}</div>
+            <div class="mt-2 text-xs leading-5 text-slate-400">{evidence}</div>
         </div>
         """.format(
             name=escape((pattern.get("name") or "").replace("_", " ")),
@@ -1445,7 +1445,7 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
             evidence=escape(((pattern.get("evidence") or [{}])[0].get("detail") if pattern.get("evidence") else "") or pattern.get("summary") or ""),
         )
         for pattern in (baseline.get("patterns") or [])[:6]
-    ) or '<div class="text-sm text-slate-500">No patterns had enough evidence to establish.</div>'
+    ) or '<div class="text-sm text-slate-400">No patterns had enough evidence to establish.</div>'
 
     notes = "\n".join(
         '<p class="mt-2 text-sm leading-6 text-slate-400">{0}</p>'.format(escape(note))
@@ -1465,23 +1465,23 @@ def render_architecture_panel(baseline, encoded_path="", select_value="", baseli
             <div>
                 <div class="text-sm font-medium text-slate-400">Architecture</div>
                 <p class="mt-2 text-sm leading-6 text-slate-300">{summary}</p>
-                <p class="mt-2 text-xs text-slate-500">{status}</p>
-                <p class="mt-2 text-xs text-slate-500">Classification: {classification} · Confidence {float(baseline.get("confidence") or 0):.2f}</p>
+                <p class="mt-2 text-xs text-slate-400">{status}</p>
+                <p class="mt-2 text-xs text-slate-400">{"From your rules" if classification == "declared" else "Learned from the code"} · {float(baseline.get("confidence") or 0):.0%} confident</p>
                 {notes}
             </div>
             {panel_actions}
         </div>
         <div class="mt-5 grid gap-4 lg:grid-cols-3">
             <div>
-                <div class="text-xs uppercase tracking-wide text-slate-500">Detected layers</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Detected layers</div>
                 <div class="mt-3 space-y-2">{layer_html}</div>
             </div>
             <div>
-                <div class="text-xs uppercase tracking-wide text-slate-500">Dependency direction</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Dependency direction</div>
                 <div class="mt-3 space-y-2">{direction_html}</div>
             </div>
             <div>
-                <div class="text-xs uppercase tracking-wide text-slate-500">Established patterns</div>
+                <div class="text-xs uppercase tracking-wide text-slate-400">Established patterns</div>
                 <div class="mt-3 space-y-2">{pattern_html}</div>
             </div>
         </div>
@@ -1596,8 +1596,8 @@ def repository_error_page(title, message, target=""):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{escape(title)}</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(quote(default_repository_path()))}
@@ -1606,7 +1606,7 @@ def repository_error_page(title, message, target=""):
                 <p class="text-sm font-medium uppercase tracking-wide text-white/60">Repository loading</p>
                 <h1 class="mt-2 text-3xl font-semibold tracking-tight text-white">{escape(title)}</h1>
                 <p class="mt-4 text-sm leading-6 text-slate-400">{escape(message)}</p>
-                {f'<div class="mt-4 break-all font-mono text-sm text-slate-500">{escape(target)}</div>' if target else ''}
+                {f'<div class="mt-4 break-all font-mono text-sm text-slate-400">{escape(target)}</div>' if target else ''}
                 <a href="/" class="glass-btn mt-5 rounded-xl px-4 py-3 text-sm font-medium text-slate-200">Try another repository</a>
             </section>
             <section class="mt-6 glass glass-card p-5">
@@ -1621,7 +1621,7 @@ def repository_error_page(title, message, target=""):
 
 def render_repository_list_items(repositories, selectable=False, show_pin=False):
     if not repositories:
-        return '<div class="text-sm text-slate-500">No repositories available.</div>'
+        return '<div class="text-sm text-slate-400">No repositories available.</div>'
 
     items = []
     for item in repositories:
@@ -1638,11 +1638,11 @@ def render_repository_list_items(repositories, selectable=False, show_pin=False)
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
                             <div class="truncate font-semibold text-slate-100">{escape(item.get("name", "Repository"))}{pin_badge}</div>
-                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-500">{escape(item.get("source_type", "local"))}</div>
+                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-400">{escape(item.get("source_type", "local"))}</div>
                         </div>
-                        <div class="shrink-0 text-xs text-slate-500">{escape(item.get("last_analyzed", ""))}</div>
+                        <div class="shrink-0 text-xs text-slate-400">{escape(relative_time_label(item.get("last_analyzed")))}</div>
                     </div>
-                    <div class="mt-3 break-all font-mono text-xs text-slate-500">{escape(item.get("path", ""))}</div>
+                    <div class="mt-3 break-all font-mono text-xs text-slate-400">{escape(item.get("path", ""))}</div>
                 </button>
                 """
             )
@@ -1661,11 +1661,11 @@ def render_repository_list_items(repositories, selectable=False, show_pin=False)
                     <div class="flex items-start justify-between gap-3">
                         <a href="/dashboard?path={encoded}" class="min-w-0 flex-1">
                             <div class="truncate font-semibold text-slate-100">{escape(item.get("name", "Repository"))}{pin_badge}</div>
-                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-500">{escape(item.get("source_type", "local"))}</div>
-                            <div class="mt-3 break-all font-mono text-xs text-slate-500">{escape(item.get("path", ""))}</div>
+                            <div class="mt-1 text-xs uppercase tracking-wide text-slate-400">{escape(item.get("source_type", "local"))}</div>
+                            <div class="mt-3 break-all font-mono text-xs text-slate-400">{escape(item.get("path", ""))}</div>
                         </a>
                         <div class="flex shrink-0 flex-col items-end gap-2">
-                            <div class="text-xs text-slate-500">{escape(item.get("last_analyzed", ""))}</div>
+                            <div class="text-xs text-slate-400">{escape(relative_time_label(item.get("last_analyzed")))}</div>
                             {pin_action}
                         </div>
                     </div>
@@ -1681,8 +1681,26 @@ def render_recent_repositories(selectable=False, show_pin=False):
 
 def readable_source_type(source_type):
     if source_type == "github":
-        return "GitHub Repository"
-    return "Local Repository"
+        return "From GitHub"
+    return "Folder on this computer"
+
+
+def steadiness_word(score):
+    """Stability signals as a word, so Health stays the only /100 number."""
+    try:
+        score = float(score)
+    except (TypeError, ValueError):
+        return "Unknown"
+    return "Steady" if score >= 80 else "Some churn" if score >= 50 else "Unsteady"
+
+
+def short_timestamp(value):
+    """2026-12-07T20:41:32+03:00 -> 2026-12-07 20:41"""
+    text = str(value or "")
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return text
 
 
 def relative_time_label(value):
@@ -1713,7 +1731,7 @@ def relative_time_label(value):
 
 def render_home_repository_cards(repositories, empty_message="No repositories yet.", favorite=False):
     if not repositories:
-        return f'<div class="glass rounded-xl px-4 py-4 text-sm text-slate-500">{escape(empty_message)}</div>'
+        return f'<div class="glass rounded-xl px-4 py-4 text-sm text-slate-400">{escape(empty_message)}</div>'
 
     cards = []
     for item in repositories:
@@ -1722,7 +1740,7 @@ def render_home_repository_cards(repositories, empty_message="No repositories ye
         reanalyze_button = post_button(
             "/load-repository",
             {"source_type": item.get("source_type", "local"), "target": reanalyze_target},
-            "Reanalyze",
+            "Check again",
             "glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200",
         )
         pin_button = post_button(
@@ -1743,8 +1761,8 @@ def render_home_repository_cards(repositories, empty_message="No repositories ye
                             {favorite_badge}
                         </div>
                         <div class="mt-2 text-sm text-slate-400">{escape(readable_source_type(item.get("source_type", "local")))}</div>
-                        <div class="mt-1 text-xs text-slate-500">Last analyzed: {escape(relative_time_label(item.get("last_analyzed")))}</div>
-                        <div class="mt-3 break-all font-mono text-xs text-slate-600">{escape(item.get("path", ""))}</div>
+                        <div class="mt-1 text-xs text-slate-400">Checked {escape(relative_time_label(item.get("last_analyzed")).lower())}</div>
+                        <div class="mt-3 break-all font-mono text-xs text-slate-400">{escape(home_relative(item.get("path", "")))}</div>
                     </div>
                     <div class="flex shrink-0 flex-wrap gap-2 md:justify-end">
                         <a href="/dashboard?path={encoded_path}" class="glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold">Open</a>
@@ -1777,7 +1795,7 @@ def render_discovered_projects(projects):
             <div class="glass rounded-xl flex items-center justify-between gap-4 px-4 py-3">
                 <div class="min-w-0">
                     <div class="truncate text-sm font-semibold text-slate-100">{escape(item["name"])}</div>
-                    <div class="truncate font-mono text-xs text-slate-500">{escape(shown)}</div>
+                    <div class="truncate font-mono text-xs text-slate-400">{escape(shown)}</div>
                 </div>
                 {open_button}
             </div>
@@ -1876,7 +1894,7 @@ def render_decision_cards(report):
                                 <span class="severity-badge severity-{escape(severity)}">{escape(decision_severity_label(item))}</span>
                             </div>
                             <p class="mt-2 text-sm leading-6 text-slate-400">{escape(decision_one_line_reason(item))}</p>
-                            <div class="mt-3 break-all text-xs text-slate-500">{escape(affected)}</div>
+                            <div class="mt-3 break-all text-xs text-slate-400">{escape(affected)}</div>
                         </div>
                         <button
                             type="button"
@@ -1888,7 +1906,7 @@ def render_decision_cards(report):
                             Details
                         </button>
                     </div>
-                    <div id="decision-details-{card_index}" class="decision-details mt-0 hidden text-sm leading-6 text-slate-500">
+                    <div id="decision-details-{card_index}" class="decision-details mt-0 hidden text-sm leading-6 text-slate-400">
                         <div class="mt-4 whitespace-pre-wrap">{escape(details or "No additional details available.")}</div>
                     </div>
                 </article>
@@ -1905,7 +1923,7 @@ def render_decision_cards(report):
         )
 
     if not sections:
-        return '<div class="text-sm text-slate-500">No architecture decisions generated.</div>'
+        return '<div class="text-sm text-slate-400">No architecture decisions generated.</div>'
     return "\n".join(sections)
 
 
@@ -2000,14 +2018,14 @@ def repository_picker_script():
                         <div class="flex items-start justify-between gap-3">
                             <button type="button" class="folder-entry min-w-0 flex-1 text-left" data-folder-path="${safePath}">
                                 <span class="font-medium text-white">${safeName}</span>
-                                <div class="mt-1 break-all font-mono text-xs text-slate-500">${safePath}</div>
+                                <div class="mt-1 break-all font-mono text-xs text-slate-400">${safePath}</div>
                             </button>
                             ${selectButton}
                         </div>
                     </div>
                 `);
             });
-            drawerList.innerHTML = rows.join('') || '<div class="text-sm text-slate-500">No readable folders found.</div>';
+            drawerList.innerHTML = rows.join('') || '<div class="text-sm text-slate-400">No readable folders found.</div>';
             drawerList.querySelectorAll('.folder-entry').forEach((button) => {
                 button.addEventListener('click', () => {
                     setSelectedFolder(button.dataset.folderPath);
@@ -2132,6 +2150,20 @@ FAVICON_SVG = (
 )
 
 
+STYLESHEET_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "adre.css")
+
+
+@app.get("/static/adre.css", include_in_schema=False)
+def stylesheet():
+    """The UI's stylesheet, shipped with the package so pages work offline."""
+    try:
+        with open(STYLESHEET_PATH, "r", encoding="utf-8") as handle:
+            css = handle.read()
+    except OSError:
+        return Response("/* adre.css missing: reinstall adre-cli */", media_type="text/css", status_code=404)
+    return Response(css, media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
     return Response(FAVICON_SVG, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
@@ -2165,7 +2197,7 @@ def root():
             <section class="mx-auto mt-10 max-w-4xl">
                 <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                     <h2 class="text-xl font-semibold text-white">Projects on this computer</h2>
-                    <div class="text-sm text-slate-500">Click Open to check one.</div>
+                    <div class="text-sm text-slate-400">Click Open to check one.</div>
                 </div>
                 <div class="grid gap-2">{discovered_html}</div>
             </section>
@@ -2184,8 +2216,8 @@ def root():
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>ADRE</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, active="projects")}
@@ -2220,7 +2252,7 @@ def root():
                     <div class="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
                         <section class="glass rounded-2xl p-5">
                             <div class="text-sm font-medium text-slate-300">Folder on this computer</div>
-                            <p class="mt-2 text-sm leading-6 text-slate-500">Any folder with Python, JavaScript/TypeScript, Java, Kotlin or Go code.</p>
+                            <p class="mt-2 text-sm leading-6 text-slate-400">Any folder with Python, JavaScript/TypeScript, Java, Kotlin or Go code.</p>
                             <button type="button" id="browse-folders" class="source-btn glass-btn mt-5 w-full rounded-xl px-5 py-4 text-base font-semibold">
                                 Choose a folder
                             </button>
@@ -2237,7 +2269,7 @@ def root():
 
                         <section class="glass rounded-2xl p-5">
                             <div class="text-sm font-medium text-slate-300">GitHub link</div>
-                            <p class="mt-2 text-sm leading-6 text-slate-500">Paste a public GitHub repository URL.</p>
+                            <p class="mt-2 text-sm leading-6 text-slate-400">Paste a public GitHub repository URL.</p>
                             <input
                                 id="github-target"
                                 placeholder="https://github.com/user/repo"
@@ -2267,7 +2299,7 @@ def root():
                     <div class="flex items-start justify-between gap-4">
                         <div>
                             <div class="text-sm font-medium text-slate-300">Select Local Repository</div>
-                            <div id="folder-drawer-path" class="mt-2 break-all font-mono text-xs text-slate-500">Quick locations</div>
+                            <div id="folder-drawer-path" class="mt-2 break-all font-mono text-xs text-slate-400">Quick locations</div>
                         </div>
                         <button type="button" id="close-folder-drawer" class="glass-btn rounded-xl px-3 py-2 text-sm text-slate-200">Close</button>
                     </div>
@@ -2417,8 +2449,8 @@ def decisions(path: str):
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Architecture Decisions</title>
-            <script src="https://cdn.tailwindcss.com"></script>
             {liquid_glass_styles()}
+            <link rel="stylesheet" href="/static/adre.css">
         </head>
         <body class="app-bg min-h-screen text-slate-100 antialiased">
             {product_nav(encoded_path, repo_context, active="explore")}
@@ -2448,7 +2480,7 @@ def decisions(path: str):
     risks_html = "\n".join(
         f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(risk)}</div>'
         for risk in report.get("key_risks", [])[:4]
-    ) or '<div class="text-sm text-slate-500">No systemic risks detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No systemic risks detected.</div>'
 
     return f"""
     <!doctype html>
@@ -2457,70 +2489,57 @@ def decisions(path: str):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Architecture Decisions</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
         <style>
             .decision-details.hidden {{ display: none; }}
         </style>
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context, active="explore")}
         {explore_tabs("decisions", encoded_path)}
         <main class="mx-auto max-w-6xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture decision engine</p>
-                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Decisions</h1>
-                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
-                            Open dashboard
-                        </a>
-                        <a href="/explore?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
-                            Explore architecture
-                        </a>
-                    </div>
-                </div>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">What to fix first</h1>
+                <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">The changes that would improve this project's structure most, ranked by impact. Each card names the files and the reason.</p>
             </header>
 
             <section class="grid gap-4 md:grid-cols-4">
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Architecture Health</div>
+                    <div class="text-sm font-medium text-slate-400">Health</div>
                     <div class="mt-3 text-3xl font-semibold text-white">{health_score}/100</div>
-                    <p class="mt-3 text-sm text-slate-500">{escape(str(health.get("architecture_type", "unknown")))}</p>
+                    <p class="mt-3 text-sm text-slate-400">How tidy the structure is today. The same number as on the Review page.</p>
                 </div>
                 <div class="glass glass-card p-5">
                     <div class="text-sm font-medium text-slate-400">Stability</div>
-                    <div class="mt-3 text-3xl font-semibold text-white">{health.get("stability_score", 0)}/100</div>
-                    <p class="mt-3 text-sm text-slate-500">Governance stability signal.</p>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(steadiness_word(health.get("stability_score", 0)))}</div>
+                    <p class="mt-3 text-sm text-slate-400">How steady the most-relied-on files are (see the Stability tab).</p>
                 </div>
                 <div class="glass glass-card p-5">
                     <div class="text-sm font-medium text-slate-400">Trajectory</div>
-                    <div class="mt-3 text-3xl font-semibold text-white">{escape(summary.get("overall_trajectory", "stable"))}</div>
-                    <p class="mt-3 text-sm text-slate-500">Architecture movement over time.</p>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(str(summary.get("overall_trajectory", "stable")).capitalize())}</div>
+                    <p class="mt-3 text-sm text-slate-400">Whether the structure is getting better or worse (see the History tab).</p>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">High Impact</div>
+                    <div class="text-sm font-medium text-slate-400">High-impact fixes</div>
                     <div class="mt-3 text-3xl font-semibold text-white">{impact.get("high", 0)}</div>
-                    <p class="mt-3 text-sm text-slate-500">Grouped by cycles, hotspots, and layer violations.</p>
+                    <p class="mt-3 text-sm text-slate-400">Circular imports, overloaded files and layer breaks.</p>
                 </div>
             </section>
 
             <section class="mt-6 glass glass-card p-5">
                 <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
                     <div>
-                        <div class="text-sm font-medium text-slate-400">Decision Cards</div>
-                        <p class="mt-2 text-sm text-slate-500">Each card shows the title, severity, affected files, and one-line reason. Long explanations stay collapsed until expanded.</p>
+                        <div class="text-sm font-medium text-slate-400">Suggested fixes</div>
+                        <p class="mt-2 text-sm text-slate-400">Open a card for the full explanation.</p>
                     </div>
-                    <div class="text-xs text-slate-500">Main weakness: {escape(str(summary.get("main_structural_weakness", "unknown")))}</div>
+                    <div class="text-xs text-slate-400">Weakest spot: {escape(str(summary.get("main_structural_weakness", "unknown")))}</div>
                 </div>
                 <div class="mt-5 space-y-6">{decisions_html}</div>
             </section>
 
             <section class="mt-6 glass glass-card p-5">
-                <div class="text-sm font-medium text-slate-400">Key Risks</div>
+                <div class="text-sm font-medium text-slate-400">Biggest risks</div>
                 <div class="mt-4 space-y-3">{risks_html}</div>
             </section>
         </main>
@@ -2547,8 +2566,8 @@ def explore(path: str):
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Architecture Explorer</title>
-            <script src="https://cdn.tailwindcss.com"></script>
             {liquid_glass_styles()}
+            <link rel="stylesheet" href="/static/adre.css">
         </head>
         <body class="app-bg min-h-screen text-slate-100 antialiased">
             {product_nav(encoded_path, repo_context, active="explore")}
@@ -2573,7 +2592,7 @@ def explore(path: str):
         </div>
         """
         for item in explanation.get("core_patterns", [])
-    ) or '<div class="text-sm text-slate-500">No dominant architecture patterns detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No dominant architecture patterns detected.</div>'
 
     subsystems_html = "\n".join(
         f"""
@@ -2581,7 +2600,7 @@ def explore(path: str):
             <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
                     <h3 class="text-lg font-semibold text-white">{escape(item["subsystem"])}/</h3>
-                    <p class="mt-1 text-sm text-slate-500">{escape(item["role"])}</p>
+                    <p class="mt-1 text-sm text-slate-400">{escape(item["role"])}</p>
                 </div>
                 <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
                     {escape(item["risk_level"])} risk
@@ -2597,17 +2616,17 @@ def explore(path: str):
         </article>
         """
         for item in explanation.get("key_subsystems", [])
-    ) or '<div class="text-sm text-slate-500">No subsystem stories available.</div>'
+    ) or '<div class="text-sm text-slate-400">No subsystem stories available.</div>'
 
     coupling_html = "\n".join(
         f"""
         <div class="glass rounded-xl px-4 py-4">
-            <div class="text-xs uppercase tracking-wide text-slate-500">{escape(item["type"])}</div>
+            <div class="text-xs uppercase tracking-wide text-slate-400">{escape(item["type"])}</div>
             <div class="mt-2 text-sm leading-6 text-slate-300">{escape(item["explanation"])}</div>
         </div>
         """
         for item in explanation.get("coupling_explanation", [])
-    ) or '<div class="text-sm text-slate-500">No coupling narrative available.</div>'
+    ) or '<div class="text-sm text-slate-400">No coupling narrative available.</div>'
 
     return f"""
     <!doctype html>
@@ -2616,50 +2635,42 @@ def explore(path: str):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Architecture Explorer</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context, active="explore")}
         {explore_tabs("overview", encoded_path)}
         <main class="mx-auto max-w-4xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture explainability</p>
-                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Explorer</h1>
-                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
-                    </div>
-                    <a href="/decisions?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
-                        View decisions
-                    </a>
-                </div>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">How this project is built</h1>
+                <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">A plain-language tour of the layers ADRE found, how files depend on each other and where the pressure points are.</p>
             </header>
 
             <section class="glass glass-card p-6">
-                <p class="text-sm font-medium text-slate-400">System Overview</p>
+                <p class="text-sm font-medium text-slate-400">Overview</p>
                 <p class="mt-4 text-lg leading-8 text-slate-200">{escape(explanation["architecture_summary"])}</p>
             </section>
 
             <section class="mt-6 grid gap-4 md:grid-cols-2">
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Detected Patterns</div>
+                    <div class="text-sm font-medium text-slate-400">Patterns found</div>
                     <div class="mt-4 space-y-3">{patterns_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Dependency Narrative</div>
+                    <div class="text-sm font-medium text-slate-400">How files depend on each other</div>
                     <p class="mt-4 text-sm leading-7 text-slate-300">{escape(explanation.get("dependency_narrative", ""))}</p>
                     <div class="mt-4 space-y-3">{coupling_html}</div>
                 </div>
             </section>
 
             <section class="mt-6 glass glass-card p-5">
-                <div class="text-sm font-medium text-slate-400">Subsystem Stories</div>
+                <div class="text-sm font-medium text-slate-400">Folders</div>
                 <div class="mt-4 space-y-4">{subsystems_html}</div>
             </section>
 
             <section class="mt-6 glass glass-card p-6">
-                <p class="text-sm font-medium text-slate-400">Risk Narrative</p>
+                <p class="text-sm font-medium text-slate-400">Main risk</p>
                 <p class="mt-4 text-lg leading-8 text-slate-200">{escape(explanation.get("risk_narrative", ""))}</p>
             </section>
         </main>
@@ -2862,7 +2873,7 @@ def render_onboarding(project_path, encoded_path, select="", steps=None, compact
                         <div class="text-sm font-medium uppercase tracking-wide text-white/60">Get started</div>
                         <h2 class="mt-1 text-xl font-semibold text-white">Protect this repository from architecture drift</h2>
                     </div>
-                    <div class="text-xs text-slate-500">{done_count} of {len(trackable)} set up</div>
+                    <div class="text-xs text-slate-400">{done_count} of {len(trackable)} set up</div>
                 </div>
                 <div class="mt-5">{listing}</div>
             </section>
@@ -2942,7 +2953,7 @@ def render_finding_cards(project_path, issues, accept=None):
                 {render_accept_form(project_path, issue, accept) if accept is not None else ""}
                 <div id="finding-preview-{index}" class="code-preview" data-code-preview>
                     <div class="code-preview-inner">
-                        <div class="mb-2 text-xs text-slate-500">Lines {preview["line_start"]}-{preview["line_end"]}</div>
+                        <div class="mb-2 text-xs text-slate-400">Lines {preview["line_start"]}-{preview["line_end"]}</div>
                         {preview["html"]}
                     </div>
                 </div>
@@ -3242,8 +3253,8 @@ def page_shell(title, encoded_path, repo_context, body, width="max-w-6xl", activ
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{escape(title)}</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context, active=active)}
@@ -3314,7 +3325,7 @@ def render_review_extras(comparison, notes=None, show_inferred=True):
         )
         sections.append(
             '<section class="glass glass-card p-5"><div class="text-sm font-medium text-slate-400">'
-            'Accepted exceptions ({0})</div><p class="mt-2 text-xs text-slate-500">Matched by entries in '
+            'Accepted exceptions ({0})</div><p class="mt-2 text-xs text-slate-400">Matched by entries in '
             '<code>.adre/accepted.json</code>; they do not fail the review.</p><ul class="mt-4 space-y-2">{1}</ul></section>'.format(len(accepted), rows)
         )
     stale = comparison.get("stale_accepted") or []
@@ -3428,7 +3439,7 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
             <form action="/review-branch" method="get" class="mt-5 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="path" value="{escape(project_path, quote=True)}">
                 <label class="text-sm text-slate-300">
-                    <span class="block text-xs uppercase tracking-wide text-slate-500">Base branch or commit</span>
+                    <span class="block text-xs uppercase tracking-wide text-slate-400">Base branch or commit</span>
                     <input name="base" value="{escape(suggested, quote=True)}" class="glass mt-1 rounded-xl px-4 py-3 font-mono text-sm text-slate-100" />
                 </label>
                 <button type="submit" class="glass-btn source-btn rounded-xl px-5 py-3 text-sm font-semibold">Review current branch</button>
@@ -3436,9 +3447,7 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
     """
     header = f"""
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
                 <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Review a branch</h1>
-                <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
                 <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">
                     Compares the checked-out branch (HEAD) with a base branch, exactly like the pull-request check:
                     only drift that this branch adds is reported, renamed files are matched, and the baseline and
@@ -3476,13 +3485,13 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
                     {status_badge(status.replace("_", " "), tone)}
                     <span class="text-sm text-slate-300">{escape(result.get("summary") or "")}</span>
                 </div>
-                <p class="mt-3 font-mono text-xs text-slate-500">{escape(details)}</p>
+                <p class="mt-3 font-mono text-xs text-slate-400">{escape(details)}</p>
                 {accepted_notice(accepted)}
             </section>
             <section class="glass glass-card p-5">
                 <div class="text-sm font-medium text-slate-400">New drift on this branch</div>
                 <div class="mt-5 space-y-4">
-                    {render_issue_cards(project_path, drift, accept={"return_to": "branch", "base": base}) if drift else '<div class="text-sm text-slate-500">No new drift.</div>'}
+                    {render_issue_cards(project_path, drift, accept={"return_to": "branch", "base": base}) if drift else '<div class="text-sm text-slate-400">No new drift.</div>'}
                 </div>
             </section>
             {render_warning_section(project_path, result, {"return_to": "branch", "base": base})}
@@ -3509,14 +3518,14 @@ def render_layer_row(layer):
     return f"""
         <li class="glass rounded-xl p-4" data-layer>
             <div class="flex flex-wrap items-start gap-3">
-                <span class="mt-7 w-14 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-500" data-layer-rank></span>
+                <span class="mt-7 w-14 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400" data-layer-rank></span>
                 <label class="min-w-[10rem] flex-1">
-                    <span class="text-xs uppercase tracking-wide text-slate-500">Layer name</span>
+                    <span class="text-xs uppercase tracking-wide text-slate-400">Layer name</span>
                     <input data-layer-name value="{escape(str(layer.get("name") or ""), quote=True)}" placeholder="presentation"
                         class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100">
                 </label>
                 <label class="min-w-[16rem] flex-[2]">
-                    <span class="text-xs uppercase tracking-wide text-slate-500">Paths (one glob per line)</span>
+                    <span class="text-xs uppercase tracking-wide text-slate-400">Paths (one glob per line)</span>
                     <textarea data-layer-paths rows="2" placeholder="controllers/*"
                         class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(layer.get("paths")))}</textarea>
                 </label>
@@ -3536,17 +3545,17 @@ def render_forbidden_row(rule):
         <li class="glass rounded-xl p-4" data-forbidden>
             <div class="flex flex-wrap items-start gap-3">
                 <label class="min-w-[12rem] flex-1">
-                    <span class="text-xs uppercase tracking-wide text-slate-500">From (globs)</span>
+                    <span class="text-xs uppercase tracking-wide text-slate-400">From (globs)</span>
                     <textarea data-forbidden-from rows="2" placeholder="controllers/*"
                         class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(rule.get("from")))}</textarea>
                 </label>
                 <label class="min-w-[12rem] flex-1">
-                    <span class="text-xs uppercase tracking-wide text-slate-500">May not import (globs)</span>
+                    <span class="text-xs uppercase tracking-wide text-slate-400">May not import (globs)</span>
                     <textarea data-forbidden-to rows="2" placeholder="repositories/*"
                         class="glass mt-1 w-full rounded-xl px-3 py-2 font-mono text-xs text-slate-100">{escape(_lines(rule.get("to")))}</textarea>
                 </label>
                 <label class="min-w-[12rem] flex-1">
-                    <span class="text-xs uppercase tracking-wide text-slate-500">Reason (shown in findings)</span>
+                    <span class="text-xs uppercase tracking-wide text-slate-400">Reason (shown in findings)</span>
                     <input data-forbidden-reason value="{escape(str(rule.get("reason") or ""), quote=True)}" placeholder="Go through a service."
                         class="glass mt-1 w-full rounded-xl px-3 py-2 text-sm text-slate-100">
                 </label>
@@ -3559,7 +3568,7 @@ def render_forbidden_row(rule):
 def render_rules_preview(preview):
     layer_rows = "".join(
         '<li class="glass rounded-xl px-4 py-3"><div class="flex justify-between gap-3"><span class="font-medium text-slate-100">{name}</span>'
-        '<span class="text-sm {tone}">{count} file(s)</span></div><div class="mt-1 break-all font-mono text-xs text-slate-500">{sample}</div></li>'.format(
+        '<span class="text-sm {tone}">{count} file(s)</span></div><div class="mt-1 break-all font-mono text-xs text-slate-400">{sample}</div></li>'.format(
             name=escape(item["name"]),
             count=item["count"],
             tone="text-amber-200" if not item["count"] else "text-slate-300",
@@ -3571,7 +3580,7 @@ def render_rules_preview(preview):
     unassigned = preview["unassigned"]
     unassigned_html = (
         '<p class="mt-4 text-sm text-slate-400">{0} of {1} file(s) belong to no layer; they are not checked by layer order. '
-        '<span class="break-all font-mono text-xs text-slate-500">{2}</span></p>'.format(
+        '<span class="break-all font-mono text-xs text-slate-400">{2}</span></p>'.format(
             len(unassigned), preview["file_count"], escape(", ".join(unassigned[:12]) + (" …" if len(unassigned) > 12 else ""))
         )
         if unassigned else '<p class="mt-4 text-sm text-emerald-200">Every analyzed file belongs to a layer.</p>'
@@ -3582,7 +3591,7 @@ def render_rules_preview(preview):
             '<li class="glass rounded-xl px-4 py-3 text-sm text-slate-300">{0}</li>'.format(escape(item.get("reason") or item.get("changed") or ""))
             for item in violations[:15]
         )
-        more = '<p class="mt-2 text-xs text-slate-500">and {0} more.</p>'.format(len(violations) - 15) if len(violations) > 15 else ""
+        more = '<p class="mt-2 text-xs text-slate-400">and {0} more.</p>'.format(len(violations) - 15) if len(violations) > 15 else ""
         violations_html = f"""
             <div class="mt-6 text-sm font-medium text-amber-200">{len(violations)} existing dependenc{"y breaks" if len(violations) == 1 else "ies break"} these rules</div>
             <p class="mt-1 text-xs leading-5 text-slate-400">
@@ -3596,7 +3605,7 @@ def render_rules_preview(preview):
     return f"""
         <section class="glass glass-card p-5" data-rules-preview>
             <div class="text-sm font-medium text-slate-400">What these rules mean for the current code</div>
-            <ul class="mt-4 space-y-2">{layer_rows or '<li class="text-sm text-slate-500">No layers declared.</li>'}</ul>
+            <ul class="mt-4 space-y-2">{layer_rows or '<li class="text-sm text-slate-400">No layers declared.</li>'}</ul>
             {unassigned_html}
             {violations_html}
         </section>
@@ -3691,9 +3700,7 @@ def rules_page(project_path, data, source, message="", error="", status_code=200
     )
     body = f"""
         <header class="mb-8">
-            <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
             <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture rules</h1>
-            <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
             <p class="mt-4 max-w-3xl text-sm leading-6 text-slate-300">
                 Declare the layering you intend. Layers are listed top to bottom: a layer may import any layer below it,
                 never one above it, directly or through other modules. ADRE checks these rules on every review, on top of
@@ -3722,7 +3729,7 @@ def rules_page(project_path, data, source, message="", error="", status_code=200
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <div class="text-sm font-medium text-slate-400">Forbidden dependencies</div>
-                        <p class="mt-1 text-xs text-slate-500">Extra imports that are never allowed, inside or across layers.</p>
+                        <p class="mt-1 text-xs text-slate-400">Extra imports that are never allowed, inside or across layers.</p>
                     </div>
                     <button type="button" data-add-forbidden class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Add rule</button>
                 </div>
@@ -3733,7 +3740,7 @@ def rules_page(project_path, data, source, message="", error="", status_code=200
                 <button type="submit" name="action" value="save" class="glass-btn source-btn rounded-xl px-5 py-3 text-sm font-semibold">Save rules</button>
                 <a href="/review?path={encoded_path}" class="glass-btn rounded-xl px-5 py-3 text-sm font-medium text-slate-200">Open review</a>
             </div>
-            <p class="text-xs leading-5 text-slate-500">
+            <p class="text-xs leading-5 text-slate-400">
                 Pull-request checks read <code>{declared_rel_path()}</code> from the base branch, so commit it on your main branch
                 before relying on it in CI. Paths are globs over project-relative paths; <code>*</code> also matches <code>/</code>,
                 and a file belongs to the first layer that matches it.
@@ -3810,8 +3817,8 @@ def evolution(path: str):
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Architecture Evolution</title>
-            <script src="https://cdn.tailwindcss.com"></script>
             {liquid_glass_styles()}
+            <link rel="stylesheet" href="/static/adre.css">
         </head>
         <body class="app-bg min-h-screen text-slate-100 antialiased">
             {product_nav(encoded_path, repo_context, active="explore")}
@@ -3851,11 +3858,11 @@ def evolution(path: str):
             <div class="flex items-center justify-between gap-4">
                 <div>
                     <div class="font-semibold text-slate-100">{escape((item.get("commit") or "unknown")[:12])}</div>
-                    <div class="mt-1 text-xs text-slate-500">{escape(str(item.get("timestamp") or ""))}</div>
+                    <div class="mt-1 text-xs text-slate-400">{escape(short_timestamp(item.get("timestamp")))}</div>
                 </div>
                 <div class="text-right">
                     <div class="font-semibold text-white">{item["architecture_score"]}/100</div>
-                    <div class="mt-1 text-xs text-slate-500">
+                    <div class="mt-1 text-xs text-slate-400">
                         {item["issue_count"]} issues · {item["cycle_count"]} cycles · {item["hotspot_count"]} hotspots
                     </div>
                 </div>
@@ -3863,7 +3870,7 @@ def evolution(path: str):
         </div>
         """
         for item in timeline[-8:]
-    ) or '<div class="text-sm text-slate-500">No git architecture timeline available.</div>'
+    ) or '<div class="text-sm text-slate-400">No git architecture timeline available.</div>'
 
     drift_events_html = "\n".join(
         f"""
@@ -3871,7 +3878,7 @@ def evolution(path: str):
             <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                 <div>
                     <div class="font-semibold text-slate-100">{escape(event["event"].title())}</div>
-                    <div class="mt-1 text-sm text-slate-500">{escape(event.get("details", ""))}</div>
+                    <div class="mt-1 text-sm text-slate-400">{escape(event.get("details", ""))}</div>
                 </div>
                 <div class="glass-btn rounded-xl px-3 py-2 text-xs font-medium text-slate-200">
                     {escape(event["severity"])} · {escape((event.get("commit") or "unknown")[:12])}
@@ -3880,7 +3887,7 @@ def evolution(path: str):
         </div>
         """
         for event in drift_events
-    ) or '<div class="text-sm text-slate-500">No major drift events detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No major drift events detected.</div>'
 
     offenders_html = "\n".join(
         f"""
@@ -3888,14 +3895,14 @@ def evolution(path: str):
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
-                    <div class="mt-1 text-xs text-slate-500">{escape(", ".join(item.get("reasons", [])))}</div>
+                    <div class="mt-1 text-xs text-slate-400">{escape(", ".join(item.get("reasons", [])))}</div>
                 </div>
                 <div class="text-lg font-semibold text-white">{item["offender_score"]}</div>
             </div>
         </div>
         """
         for item in repeat_offenders
-    ) or '<div class="text-sm text-slate-500">No repeat architecture offenders detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No repeat architecture offenders detected.</div>'
 
     subsystem_html = "\n".join(
         f"""
@@ -3903,7 +3910,7 @@ def evolution(path: str):
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <div class="font-semibold text-slate-100">{escape(subsystem)}</div>
-                    <div class="mt-1 text-xs text-slate-500">
+                    <div class="mt-1 text-xs text-slate-400">
                         issues {data["issue_growth"]:+} · dependencies {data["dependency_growth"]:+} · cycles {data["cycle_involvement"]}
                     </div>
                 </div>
@@ -3915,12 +3922,12 @@ def evolution(path: str):
             subsystem_health.items(),
             key=lambda item: (-item[1].get("risk_delta", 0), item[0]),
         )[:8]
-    ) or '<div class="text-sm text-slate-500">No subsystem health data available.</div>'
+    ) or '<div class="text-sm text-slate-400">No subsystem health data available.</div>'
 
     root_causes_html = "\n".join(
         f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(insight)}</div>'
         for insight in root_causes
-    ) or '<div class="text-sm text-slate-500">No root cause signal detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No root cause signal detected.</div>'
 
     return f"""
     <!doctype html>
@@ -3929,65 +3936,57 @@ def evolution(path: str):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Architecture Evolution</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context, active="explore")}
         {explore_tabs("evolution", encoded_path)}
         <main class="mx-auto max-w-6xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture observability</p>
-                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Evolution</h1>
-                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
-                    </div>
-                    <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
-                        Current dashboard
-                    </a>
-                </div>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">How the structure changed over time</h1>
+                <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Your git history, commit by commit: when the health went up or down and which changes caused it.</p>
             </header>
 
             <section class="grid gap-4 md:grid-cols-3">
                 <div class="glass glass-card p-5">
                     <div class="text-sm font-medium text-slate-400">Trend</div>
-                    <div class="mt-3 text-3xl font-semibold text-white">{escape(evolution_report["trend"])}</div>
-                    <p class="mt-3 text-sm text-slate-500">Architecture score changed {score_delta:+} points across analyzed history.</p>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(str(evolution_report["trend"]).capitalize())}</div>
+                    <p class="mt-3 text-sm text-slate-400">Health changed {score_delta:+} points over the commits looked at.</p>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Stability Score</div>
-                    <div class="mt-3 text-3xl font-semibold text-white">{evolution_report["stability_score"]}/100</div>
-                    <p class="mt-3 text-sm text-slate-500">Higher stability means fewer large architectural swings between commits.</p>
+                    <div class="text-sm font-medium text-slate-400">Swings between commits</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(steadiness_word(evolution_report["stability_score"]))}</div>
+                    <p class="mt-3 text-sm text-slate-400">Whether single commits caused big jumps in the structure.</p>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Score Range</div>
+                    <div class="text-sm font-medium text-slate-400">Health, oldest → newest</div>
                     <div class="mt-3 text-3xl font-semibold text-white">{first_score} → {last_score}</div>
-                    <p class="mt-3 text-sm text-slate-500">{len(timeline)} commits analyzed.</p>
+                    <p class="mt-3 text-sm text-slate-400">{len(timeline)} commits looked at.</p>
                 </div>
             </section>
 
             <section class="mt-6 grid gap-4 lg:grid-cols-2">
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Score Trend</div>
+                    <div class="text-sm font-medium text-slate-400">Health by commit</div>
                     <div class="mt-4 space-y-3">{timeline_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Drift Events</div>
+                    <div class="text-sm font-medium text-slate-400">Notable changes</div>
                     <div class="mt-4 space-y-3">{drift_events_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Repeat Offenders</div>
+                    <div class="text-sm font-medium text-slate-400">Files that keep showing up</div>
                     <div class="mt-4 space-y-3">{offenders_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Subsystem Health</div>
+                    <div class="text-sm font-medium text-slate-400">Folders</div>
                     <div class="mt-4 space-y-3">{subsystem_html}</div>
                 </div>
             </section>
 
             <section class="glass glass-card mt-6 p-5">
-                <div class="text-sm font-medium text-slate-400">Root Cause Signals</div>
+                <div class="text-sm font-medium text-slate-400">Root causes</div>
                 <div class="mt-4 grid gap-3 md:grid-cols-2">{root_causes_html}</div>
             </section>
         </main>
@@ -4013,8 +4012,8 @@ def stability(path: str):
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Architecture Stability</title>
-            <script src="https://cdn.tailwindcss.com"></script>
             {liquid_glass_styles()}
+            <link rel="stylesheet" href="/static/adre.css">
         </head>
         <body class="app-bg min-h-screen text-slate-100 antialiased">
             {product_nav(encoded_path, repo_context, active="explore")}
@@ -4044,14 +4043,14 @@ def stability(path: str):
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
-                    <div class="mt-1 text-xs text-slate-500">{escape(", ".join(item.get("reasons", [])))}</div>
+                    <div class="mt-1 text-xs text-slate-400">{escape(", ".join(item.get("reasons", [])))}</div>
                 </div>
                 <div class="text-lg font-semibold text-white">{item["volatility_score"]}</div>
             </div>
         </div>
         """
         for item in volatile_files
-    ) or '<div class="text-sm text-slate-500">No volatile architecture files detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No volatile architecture files detected.</div>'
 
     fragile_html = "\n".join(
         f"""
@@ -4059,7 +4058,7 @@ def stability(path: str):
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <div class="font-semibold text-slate-100">{escape(item["subsystem"])}</div>
-                    <div class="mt-1 text-xs text-slate-500">
+                    <div class="mt-1 text-xs text-slate-400">
                         issues {item["issue_density"]} · regressions {item["regression_frequency"]} · dependencies +{item["dependency_growth"]}
                     </div>
                 </div>
@@ -4070,7 +4069,7 @@ def stability(path: str):
         </div>
         """
         for item in fragile_subsystems
-    ) or '<div class="text-sm text-slate-500">No fragile subsystem concentration detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No fragile subsystem concentration detected.</div>'
 
     blast_html = "\n".join(
         f"""
@@ -4078,7 +4077,7 @@ def stability(path: str):
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <div class="break-all font-semibold text-slate-100">{escape(item["file"])}</div>
-                    <div class="mt-1 text-xs text-slate-500">
+                    <div class="mt-1 text-xs text-slate-400">
                         inbound {item["inbound_dependencies"]} · transitive {item["transitive_dependents"]} · hotspot {str(item["hotspot"]).lower()}
                     </div>
                 </div>
@@ -4089,12 +4088,12 @@ def stability(path: str):
         </div>
         """
         for item in blast_radius
-    ) or '<div class="text-sm text-slate-500">No blast radius data available.</div>'
+    ) or '<div class="text-sm text-slate-400">No blast radius data available.</div>'
 
     insights_html = "\n".join(
         f'<div class="glass rounded-xl px-4 py-3 text-sm leading-6 text-slate-300">{escape(insight)}</div>'
         for insight in governance_insights
-    ) or '<div class="text-sm text-slate-500">No governance insight detected.</div>'
+    ) or '<div class="text-sm text-slate-400">No governance insight detected.</div>'
 
     return f"""
     <!doctype html>
@@ -4103,59 +4102,51 @@ def stability(path: str):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Architecture Stability</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg min-h-screen text-slate-100 antialiased">
         {product_nav(encoded_path, repo_context, active="explore")}
         {explore_tabs("stability", encoded_path)}
         <main class="mx-auto max-w-6xl px-6 py-10">
             <header class="mb-8">
-                <p class="mb-2 text-sm font-medium uppercase tracking-wide text-white/60">Architecture governance</p>
-                <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Architecture Stability</h1>
-                        <p class="mt-3 break-all text-sm text-slate-400">{escape(project_path)}</p>
-                    </div>
-                    <a href="/evolution?path={encoded_path}" class="glass-btn rounded-xl px-4 py-3 text-sm font-medium text-slate-200">
-                        View evolution
-                    </a>
-                </div>
+                <h1 class="text-3xl font-semibold tracking-tight text-white md:text-4xl">Stability</h1>
+                <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">Which files and folders change most often and how many other files depend on them. Frequently changed files that many others rely on are the riskiest to touch.</p>
             </header>
 
             <section class="grid gap-4 md:grid-cols-3">
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Stability Score</div>
-                    <div class="mt-3 text-3xl font-semibold text-white">{stability_report["stability_score"]}/100</div>
-                    <p class="mt-3 text-sm text-slate-500">Higher means fewer recurring architectural instability signals.</p>
+                    <div class="text-sm font-medium text-slate-400">Overall</div>
+                    <div class="mt-3 text-3xl font-semibold text-white">{escape(steadiness_word(stability_report["stability_score"]))}</div>
+                    <p class="mt-3 text-sm text-slate-400">Based on how often the same files keep causing trouble.</p>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Volatile Files</div>
+                    <div class="text-sm font-medium text-slate-400">Busy, relied-on files</div>
                     <div class="mt-3 text-3xl font-semibold text-white">{len(stability_report.get("volatile_files", []))}</div>
-                    <p class="mt-3 text-sm text-slate-500">Files repeatedly involved in cycles, violations, hotspots, or drift.</p>
+                    <p class="mt-3 text-sm text-slate-400">Files that keep showing up in circular imports, layer breaks or as hubs.</p>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Commits Analyzed</div>
+                    <div class="text-sm font-medium text-slate-400">Commits looked at</div>
                     <div class="mt-3 text-3xl font-semibold text-white">{stability_report.get("commit_count", 0)}</div>
-                    <p class="mt-3 text-sm text-slate-500">Git history used for governance signals.</p>
+                    <p class="mt-3 text-sm text-slate-400">The most recent commits in this repository.</p>
                 </div>
             </section>
 
             <section class="mt-6 grid gap-4 lg:grid-cols-2">
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Volatile Files</div>
+                    <div class="text-sm font-medium text-slate-400">Busy, relied-on files</div>
                     <div class="mt-4 space-y-3">{volatile_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Fragile Subsystems</div>
+                    <div class="text-sm font-medium text-slate-400">Fragile folders</div>
                     <div class="mt-4 space-y-3">{fragile_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Largest Blast Radius</div>
+                    <div class="text-sm font-medium text-slate-400">Files with the widest reach</div>
                     <div class="mt-4 space-y-3">{blast_html}</div>
                 </div>
                 <div class="glass glass-card p-5">
-                    <div class="text-sm font-medium text-slate-400">Governance Insights</div>
+                    <div class="text-sm font-medium text-slate-400">Takeaways</div>
                     <div class="mt-4 space-y-3">{insights_html}</div>
                 </div>
             </section>
@@ -4252,9 +4243,9 @@ def graph(path: str, select: str = ""):
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>ADRE Dependency Graph</title>
-        <script src="https://cdn.tailwindcss.com"></script>
         <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
         {liquid_glass_styles()}
+        <link rel="stylesheet" href="/static/adre.css">
     </head>
     <body class="app-bg h-screen overflow-hidden text-slate-100 antialiased">
         <main class="flex h-screen flex-col">
@@ -4263,27 +4254,22 @@ def graph(path: str, select: str = ""):
             <header class="glass-nav px-6 py-4">
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
-                        <p class="text-xs font-medium uppercase tracking-wide text-white/60">ADRE</p>
-                        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Interactive Dependency Graph</h1>
-                        <p class="mt-1 break-all text-sm text-slate-400">{escape(project_path)}</p>
-                        <p class="mt-1 text-xs text-slate-500">{escape(repo_context.get("name", "Repository"))} · {escape(repo_context.get("source_type", "local"))}</p>
+                        <h1 class="text-2xl font-semibold tracking-tight text-white">Dependency graph</h1>
+                        <p class="mt-1 text-sm text-slate-300">Each dot is a file; a line means one file imports the other. Click a file to highlight its neighbours.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-3">
                         <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-500">Files</span>
+                            <span class="text-slate-400">Files</span>
                             <span class="ml-2 font-semibold text-white">{len(dependency_graph)}</span>
                         </div>
                         <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-500">Edges</span>
+                            <span class="text-slate-400">Edges</span>
                             <span class="ml-2 font-semibold text-white">{edge_count}</span>
                         </div>
                         <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-500">Cycles</span>
+                            <span class="text-slate-400">Cycles</span>
                             <span class="ml-2 font-semibold text-amber-200">{len(analysis.get("cycles", []))}</span>
                         </div>
-                        <a href="/dashboard?path={encoded_path}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">
-                            Dashboard
-                        </a>
                     </div>
                 </div>
             </header>

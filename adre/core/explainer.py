@@ -109,12 +109,19 @@ def summarize_architecture(analysis):
     else:
         layer_text = "no strong layer boundaries"
 
-    return (
-        f"This project is detected as a {architecture_type} with {confidence:.2f} confidence. "
-        f"The analyzer found {file_count} architecture-relevant files across {layer_text}. "
-        f"The current architecture score is {score}/100, which means the system is "
-        f"{'healthy' if score >= 80 else 'under architectural pressure' if score >= 50 else 'structurally fragile'}."
-    )
+    if score >= 80:
+        verdict = "healthy"
+    elif score >= 50:
+        verdict = "under some pressure"
+    else:
+        verdict = "fragile"
+    if architecture_type in ("insufficient", "unknown", None, ""):
+        first = "ADRE could not find clear layers in this project yet ({0} files looked at).".format(file_count)
+    else:
+        first = "This project looks like a {0} architecture ({1:.0%} confident), with {2} files across {3}.".format(
+            architecture_type, confidence, file_count, layer_text
+        )
+    return "{0} Its health is {1}/100, so the structure is {2}.".format(first, score, verdict)
 
 
 def detect_core_patterns(analysis):
@@ -126,10 +133,11 @@ def detect_core_patterns(analysis):
     else:
         layers = sorted(detected_layers)
 
-    patterns.append({
-        "name": human_architecture_type(architecture_type).title(),
-        "explanation": "The codebase is organized around recognizable layer or subsystem boundaries.",
-    })
+    if architecture_type not in ("insufficient", "unknown", None, ""):
+        patterns.append({
+            "name": human_architecture_type(architecture_type).title(),
+            "explanation": "The codebase is organized around recognizable layer or subsystem boundaries.",
+        })
 
     if layers:
         patterns.append({
