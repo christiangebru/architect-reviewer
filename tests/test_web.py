@@ -263,7 +263,8 @@ class ReviewParityTests(WebTestCase):
 
     def test_no_baseline_page(self):
         status, body = self.review()
-        self.assertEqual(status, 404)
+        self.assertEqual(status, 200)
+        self.assertIn('data-status="setup"', body)
         self.assertIn("No baseline saved", body)
         self.assertIn('action="/save-baseline"', body)
 
@@ -398,7 +399,8 @@ class OnboardingTests(WebTestCase):
         init_repo(self.root)
         commit_all(self.root, "initial")
         body = self.dashboard()
-        self.assertIn("Get started", body)
+        self.assertIn("Finish setting up · 0 of 1 done", body)
+        self.assertIn("Next: Check every pull request on GitHub", body)
         # In git nothing needs saving: the check and the review work right away.
         self.assertFalse(self.step_done(body, "ci"))
         self.assertIn("christiangebru/architect-reviewer@v0", body)
@@ -539,3 +541,39 @@ class RulesEditorTests(WebTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProjectPageTests(WebTestCase):
+    def test_status_comes_first_with_fix_instructions(self):
+        self.post("/save-baseline", {"path": self.root})
+        write_tree(self.root, ADMIN_SKIP)
+        status, _, body = self.get("/dashboard?path={0}".format(self.root))
+        self.assertEqual(status, 200)
+        self.assertIn('data-status="fail"', body)
+        self.assertIn("1 change breaks your architecture", body)
+        self.assertLess(body.index('data-status="fail"'), body.index("data-finding"))
+        self.assertLess(body.index("data-finding"), body.index("data-project-details"))
+        for label in ("What happened", "Why it matters", "How to fix", "Open in editor", "Accept with reason"):
+            self.assertIn(label, body)
+        # /review is the same page.
+        _, _, review = self.get("/review?path={0}".format(self.root))
+        self.assertIn("1 change breaks your architecture", review)
+
+    def test_clean_project_passes(self):
+        self.post("/save-baseline", {"path": self.root})
+        _, _, body = self.get("/dashboard?path={0}".format(self.root))
+        self.assertIn('data-status="pass"', body)
+        self.assertIn("Your code keeps the architecture", body)
+        self.assertIn('data-layer="controllers"', body)
+
+    def test_menu_has_four_items_and_explore_has_tabs(self):
+        _, _, body = self.get("/dashboard?path={0}".format(self.root))
+        nav = re.search(r'<div class="nav-links">(.*?)</div>', body, re.S).group(1)
+        self.assertEqual(re.findall(r'>([A-Za-z]+)</a>', nav), ["Projects", "Review", "Rules", "Explore"])
+        self.assertIn('class="nav-link is-active" aria-current="page">Review<', body)
+        for page, tab in (("/explore", "Overview"), ("/graph", "Graph"), ("/decisions", "Decisions"),
+                          ("/evolution", "History"), ("/stability", "Stability")):
+            status, _, body = self.get("{0}?path={1}".format(page, self.root))
+            self.assertEqual(status, 200, page)
+            self.assertIn('is-active" aria-current="page">{0}<'.format(tab), body, page)
+            self.assertIn('class="nav-link is-active" aria-current="page">Explore<', body, page)

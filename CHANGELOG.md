@@ -4,6 +4,13 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
+## [Unreleased]
+
+### Web UI: answer first
+- **One project page.** Opening a project (the Review tab; `/dashboard` and `/review` are now the same page) starts with a large status: "Your changes keep the architecture" or "1 change breaks your architecture". Each finding says what happened, why it matters and how to fix it, with **Open in editor**, **Show code** and **Accept with reason**. Below come a slim setup bar (next step and its button), a picture of your layers with the ones a finding touches outlined, and the whole-project numbers (health score, problems that already exist, risky files, what was analyzed) folded under **Whole-project details**.
+- **Simpler menu.** Four items: Projects, Review, Rules, Explore. Graph, Decisions, History (evolution) and Stability are tabs inside Explore. The project name and "checked 5 minutes ago" replace the raw timestamp in the header, and the menu fits on a phone.
+- Without a saved baseline outside git, the page now asks you to save one (status 200) instead of returning 404.
+
 ## [0.4.0] - 2026-12-07
 
 Start from the web UI: `adre` opens your browser with the projects on your computer listed.
