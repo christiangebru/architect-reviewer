@@ -288,7 +288,7 @@ class FastAPIBaselineTests(unittest.TestCase):
         self.assertIn("Established patterns", body)
         self.assertIn("What was analyzed", body)
 
-    def test_review_without_baseline_returns_not_found(self):
+    def test_review_without_baseline_asks_to_save_one(self):
         from adre.web import review_against_baseline
 
         # Outside git there is no last commit to learn from.
@@ -298,8 +298,8 @@ class FastAPIBaselineTests(unittest.TestCase):
             response = review_against_baseline(path=temp)
         finally:
             shutil.rmtree(temp, ignore_errors=True)
-        self.assertEqual(response.status_code, 404)
-        self.assertIn("No baseline saved", response.body.decode())
+        self.assertIn("architecture to start checking", response)
+        self.assertIn("No baseline saved", response)
 
     def test_review_page_reports_baseline_verdict(self):
         from adre.web import review_against_baseline
@@ -311,7 +311,7 @@ class FastAPIBaselineTests(unittest.TestCase):
             save_architecture_baseline(analysis["architecture"])
             body = review_against_baseline(path=temp)
             self.assertIn("No architectural drift versus the saved baseline", body)
-            self.assertIn("ArchitectureBaseline", body)
+            self.assertIn("From the saved baseline (.adre/baseline.json).", body)
         finally:
             shutil.rmtree(temp)
 
