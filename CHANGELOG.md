@@ -4,6 +4,13 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
+## [Unreleased]
+
+### Start from the web UI
+- **`adre` opens the web UI.** Typed on its own in a terminal, `adre` starts the web UI and opens your browser: on the current project when you are inside one, otherwise on the project list. `adre --help` (or `adre` with its output piped) still prints the command list.
+- **Projects on this computer.** The home page lists git repositories with source code found in your home folder and the usual project folders (`~/Projects`, `~/code`, `~/Developer`, `~/src`, ...), each with a one-click **Open** button. On macOS, Desktop, Documents and Downloads are not searched automatically (that would trigger a system permission prompt); use **Choose a folder** for projects there.
+- **Add the GitHub check in one click.** The project's checklist has an **Add the GitHub check** button that writes `.github/workflows/architecture.yml` (like `adre init`) and then shows the `git` command to commit and push it.
+
 ## [0.3.0] - 2026-12-06
 
 Setup is one command and a push: no baseline is needed, `adre init` adds the pull-request check, and `adre ui` opens the web UI on your project.

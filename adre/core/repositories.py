@@ -343,3 +343,94 @@ def allowed_source_roots():
         if path:
             roots.add(os.path.realpath(path))
     return roots
+
+
+# --- Projects on this computer (web UI home page) -------------------------
+
+DISCOVERY_ROOT_NAMES = (
+    "Projects", "projects", "Developer", "dev", "Dev", "code", "Code", "src", "repos", "Repos",
+    "workspace", "Workspace", "git", "GitHub", "github", "Documents", "Desktop", "Sites",
+)
+DISCOVERY_SKIP = {"node_modules", "Library", "Applications", "Pictures", "Music", "Movies", "venv", "__pycache__"}
+# On macOS, touching these folders makes the system ask the terminal app for
+# permission, so the automatic search leaves them alone; the folder picker
+# (which the user drives) can still open projects there.
+MACOS_PROTECTED = {"Desktop", "Documents", "Downloads"}
+DISCOVERY_MAX_DEPTH = 3
+DISCOVERY_MAX_DIRS = 4000
+_discovery_cache = {"at": 0.0, "home": None, "projects": []}
+
+
+def skipped_names():
+    import sys
+
+    return DISCOVERY_SKIP | (MACOS_PROTECTED if sys.platform == "darwin" else set())
+
+
+def discovery_roots(home=None):
+    home = os.path.realpath(home or os.path.expanduser("~"))
+    roots = []
+    seen = set()
+    for candidate in [home] + [os.path.join(home, name) for name in DISCOVERY_ROOT_NAMES if name not in skipped_names()]:
+        real = os.path.realpath(candidate)
+        try:
+            info = os.stat(real)
+        except OSError:
+            continue
+        # "code" and "Code" are the same folder on case-insensitive disks.
+        key = (info.st_dev, info.st_ino)
+        if os.path.isdir(real) and key not in seen:
+            seen.add(key)
+            roots.append(real)
+    return home, roots
+
+
+def discover_local_projects(home=None, limit=24, cache_seconds=120):
+    """Git repositories with recognized source code under the usual project
+    folders (home, ~/Projects, ~/code, ~/Documents, ...), most recently
+    changed first. Bounded in depth and directories walked, and cached
+    briefly, so the home page stays fast."""
+    import time
+
+    home, roots = discovery_roots(home)
+    now = time.time()
+    if _discovery_cache["home"] == home and now - _discovery_cache["at"] < cache_seconds:
+        return list(_discovery_cache["projects"][:limit])
+
+    found = {}
+    walked = 0
+    skip = skipped_names()
+    for root in roots:
+        # The home folder itself is only searched one level deep.
+        max_depth = 1 if root == home else DISCOVERY_MAX_DEPTH
+        stack = [(root, 0)]
+        while stack and walked < DISCOVERY_MAX_DIRS:
+            current, depth = stack.pop()
+            walked += 1
+            if os.path.isdir(os.path.join(current, ".git")):
+                if current not in found and has_source_files(current):
+                    try:
+                        changed = os.path.getmtime(os.path.join(current, ".git"))
+                    except OSError:
+                        changed = 0
+                    found[current] = changed
+                continue  # do not descend into a repository
+            if depth >= max_depth:
+                continue
+            try:
+                names = sorted(os.listdir(current))
+            except OSError:
+                continue
+            for name in names:
+                if name.startswith(".") or name in skip:
+                    continue
+                path = os.path.join(current, name)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    stack.append((path, depth + 1))
+
+    projects = [
+        {"name": repository_name_from_path(path), "path": path, "changed": changed}
+        for path, changed in sorted(found.items(), key=lambda item: item[1], reverse=True)
+    ]
+    _discovery_cache.update(at=now, home=home, projects=projects)
+    return projects[:limit]

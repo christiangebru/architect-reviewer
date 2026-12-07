@@ -26,18 +26,19 @@ Then close the terminal and open a new one.
 **2. Start**
 
 ```bash
-cd path/to/your-project
-adre ui
+adre
 ```
 
-Your browser opens on the project. On Windows, type `& $HOME\.adre\Scripts\adre ui` instead of `adre ui`.
+Your browser opens ADRE with a list of the projects on your computer: click **Open** next to one. Not listed? Click **Choose a folder**. On Windows, type `& $HOME\.adre\Scripts\adre` instead of `adre`.
+
+Run `adre` inside a project folder and it opens that project straight away. To add the automatic check to your GitHub pull requests, click **Add the GitHub check** on the project's page, then commit and push the file it adds.
 
 **Other commands**
 
 | Command | What it does |
 |---|---|
-| `adre` | Shows the menu of commands |
-| `adre ui` | Opens the web UI on the current project (Ctrl+C in the terminal stops it) |
+| `adre` | Opens ADRE in your browser (Ctrl+C in the terminal stops it) |
+| `adre --help` | Shows the menu of commands |
 | `adre review` | Checks your uncommitted changes in the terminal |
 | `adre init` | Adds the automatic check to GitHub pull requests (one time per project; then commit and push the file it creates) |
 
