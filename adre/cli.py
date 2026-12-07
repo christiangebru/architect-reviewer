@@ -831,15 +831,30 @@ def free_port(host, preferred):
     return preferred
 
 
-def ui_start_url(host, port, project_path):
-    """Open straight on the project's dashboard when it has source code."""
+def looks_like_project(path):
+    """The current folder is opened directly only when it is (inside) a git
+    repository with source code, and not the home folder itself."""
+    from adre.core.repositories import has_source_files
+    from adre.core.setup import git_root
+
+    real = os.path.realpath(path)
+    if real == os.path.realpath(os.path.expanduser("~")):
+        return False
+    return git_root(real) is not None and has_source_files(real)
+
+
+def ui_start_url(host, port, project_path, explicit=True):
+    """Open straight on the project's dashboard when it has source code;
+    otherwise on the home page, which lists the projects on this computer."""
     from urllib.parse import quote
 
     from adre.core.repositories import has_source_files
 
     display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else ("[{0}]".format(host) if ":" in host else host)
     base = "http://{0}:{1}".format(display_host, port)
-    if project_path and os.path.isdir(project_path) and has_source_files(project_path):
+    if not project_path or not os.path.isdir(project_path):
+        return base + "/"
+    if (has_source_files(project_path) if explicit else looks_like_project(project_path)):
         return "{0}/dashboard?path={1}".format(base, quote(os.path.realpath(project_path)))
     return base + "/"
 
@@ -866,11 +881,18 @@ def command_ui(args):
             existing = os.environ.get("ADRE_WEB_ALLOWED_HOSTS", "")
             os.environ["ADRE_WEB_ALLOWED_HOSTS"] = ",".join(item for item in (existing, host) if item)
     port = args.port if args.port is not None else free_port(host, DEFAULT_UI_PORT)
-    url = ui_start_url(host, port, getattr(args, "path", None) or ".")
+    path = getattr(args, "path", None)
+    url = ui_start_url(host, port, path or ".", explicit=path is not None)
+    # Look for projects on this computer while the server starts, so the
+    # home page is quick.
+    import threading
+
+    from adre.core.repositories import discover_local_projects
+
+    threading.Thread(target=discover_local_projects, daemon=True).start()
     print("ADRE is running at {0}".format(url), flush=True)
     print("Press Ctrl+C to stop.", flush=True)
     if not args.no_browser:
-        import threading
         import webbrowser
 
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
@@ -939,8 +961,8 @@ def command_init(args):
 
 
 GETTING_STARTED = """getting started:
+  adre                 open ADRE in your browser and pick a project
   adre init            set up the pull-request check in this repository
-  adre ui              open the web UI on this project
   adre review          check your uncommitted changes
   adre pr-review main  check this branch the way the pull-request check does
 
@@ -1076,11 +1098,14 @@ def build_parser():
     pr_review_parser.set_defaults(func=command_pr_check)
 
     for name, help_text in (
-        ("ui", "Open the web UI in your browser, on this project's dashboard"),
+        ("ui", "Open the web UI in your browser (same as plain adre)"),
         ("web", "Same as ui"),
     ):
         ui_parser = subparsers.add_parser(name, help=help_text)
-        ui_parser.add_argument("path", nargs="?", default=".", help="Project to open (default: current folder)")
+        ui_parser.add_argument(
+            "path", nargs="?", default=None,
+            help="Project to open (default: the current folder if it is a project, otherwise the project list)",
+        )
         add_max_files_argument(ui_parser)
         add_fail_on_argument(ui_parser)
         ui_parser.add_argument("--host", default="127.0.0.1", help="Interface to bind (default: 127.0.0.1, local only)")
@@ -1126,6 +1151,10 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
+        # Plain `adre` in a terminal opens the web UI; when output is piped
+        # or captured, it prints the command list instead.
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            return command_ui(argparse.Namespace(path=None, host=None, port=None, no_browser=False))
         parser.print_help()
         return 0
     max_files = getattr(args, "max_files", None)

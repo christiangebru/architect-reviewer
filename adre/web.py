@@ -31,7 +31,7 @@ from adre.core.declared import (
     save_declared,
 )
 from adre.core.git_intelligence import run_git, run_git_command
-from adre.core.setup import workflow_yaml
+from adre.core.setup import WORKFLOW_REL_PATH, git_root, workflow_path, workflow_yaml, write_workflow
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
 from adre.core.decision_engine import generate_architecture_decisions
@@ -41,6 +41,7 @@ from adre.core.git_intelligence import extract_git_snapshots
 from adre.core.project import analyze_project_drift, scan_project_structure
 from adre.core.repositories import (
     allowed_source_roots,
+    discover_local_projects,
     ensure_repository_context,
     get_pinned_repositories,
     get_recent_repositories,
@@ -1677,6 +1678,48 @@ def render_home_repository_cards(repositories, empty_message="No repositories ye
     return "\n".join(cards)
 
 
+def render_discovered_projects(projects):
+    """Compact rows with a one-click Open button for projects found on disk."""
+    rows = []
+    home = os.path.expanduser("~")
+    for item in projects:
+        path = item["path"]
+        shown = "~" + path[len(home):] if path.startswith(home + os.sep) else path
+        open_button = post_button(
+            "/load-repository",
+            {"source_type": "local", "target": path},
+            "Open",
+            "glass-btn rounded-xl px-4 py-2 text-sm font-semibold text-slate-100",
+            form_class="open-project shrink-0",
+        )
+        rows.append(
+            f"""
+            <div class="glass rounded-xl flex items-center justify-between gap-4 px-4 py-3">
+                <div class="min-w-0">
+                    <div class="truncate text-sm font-semibold text-slate-100">{escape(item["name"])}</div>
+                    <div class="truncate font-mono text-xs text-slate-500">{escape(shown)}</div>
+                </div>
+                {open_button}
+            </div>
+            """
+        )
+    return "\n".join(rows)
+
+
+def open_project_script():
+    """Show that a project is opening (the first analysis can take a moment)."""
+    return """
+    <script>
+        document.querySelectorAll('form.open-project').forEach((form) => {
+            form.addEventListener('submit', () => {
+                const button = form.querySelector('button');
+                if (button) { button.textContent = 'Opening…'; button.disabled = true; }
+            });
+        });
+    </script>
+    """
+
+
 def decision_one_line_reason(item):
     reasons = [reason.strip() for reason in item.get("reason", []) if reason and reason.strip()]
     if reasons:
@@ -2020,8 +2063,39 @@ def root():
     encoded_path = quote(default_path)
     pinned = get_pinned_repositories()
     recent = [item for item in get_recent_repositories() if not item.get("pinned")]
-    pinned_html = render_home_repository_cards(pinned, "Pin repositories you use often to keep them here.", favorite=True)
-    recent_html = render_home_repository_cards(recent, "Analyze a repository to see it here.")
+    pinned_html = render_home_repository_cards(pinned, favorite=True) if pinned else ""
+    recent_html = render_home_repository_cards(recent) if recent else ""
+    known = {os.path.realpath(item.get("path", "")) for item in pinned + recent}
+    try:
+        discovered = [item for item in discover_local_projects() if item["path"] not in known]
+    except OSError:
+        discovered = []
+    discovered_html = render_discovered_projects(discovered)
+    your_projects = ""
+    if pinned_html or recent_html:
+        your_projects = f"""
+            <section class="mx-auto mt-10 max-w-4xl">
+                <h2 class="mb-4 text-xl font-semibold text-white">Your projects</h2>
+                <div class="grid gap-3">{pinned_html}{recent_html}</div>
+            </section>
+        """
+    found_section = ""
+    if discovered_html:
+        found_section = f"""
+            <section class="mx-auto mt-10 max-w-4xl">
+                <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="text-xl font-semibold text-white">Projects on this computer</h2>
+                    <div class="text-sm text-slate-500">Click Open to check one.</div>
+                </div>
+                <div class="grid gap-2">{discovered_html}</div>
+            </section>
+        """
+    elif not your_projects:
+        found_section = """
+            <section class="mx-auto mt-10 max-w-4xl glass rounded-xl px-5 py-4 text-sm text-slate-400">
+                No projects found automatically. Use <b>Choose a folder</b> below to open one.
+            </section>
+        """
 
     return f"""
     <!doctype html>
@@ -2038,23 +2112,24 @@ def root():
         <main class="mx-auto max-w-6xl px-6 py-12">
             <section class="mx-auto max-w-4xl text-center">
                 <p class="mb-4 text-sm font-medium uppercase tracking-wide text-white/60">ADRE</p>
-                <h1 class="text-4xl font-semibold tracking-tight text-white md:text-6xl">
-                    Understand architecture risk across software repositories.
+                <h1 class="text-4xl font-semibold tracking-tight text-white md:text-5xl">
+                    Pick a project to check its architecture.
                 </h1>
-                <p class="mx-auto mt-6 max-w-3xl text-lg leading-8 text-slate-400">
-                    Understand architecture, dependencies, drift, hotspots, and technical risk across software repositories.
+                <p class="mx-auto mt-5 max-w-2xl text-lg leading-8 text-slate-400">
+                    ADRE learns how your code is layered and points out changes that break those layers.
                 </p>
             </section>
+            {your_projects}
+            {found_section}
 
             <section class="mx-auto mt-10 max-w-4xl glass glass-card p-6 md:p-8">
                 <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                     <div>
-                        <h2 class="text-2xl font-semibold tracking-tight text-white">Analyze Repository</h2>
+                        <h2 class="text-2xl font-semibold tracking-tight text-white">Open another project</h2>
                         <p class="mt-2 text-sm leading-6 text-slate-400">
-                            Select a local project or analyze a GitHub repository.
+                            Choose a folder on this computer, or paste a public GitHub link.
                         </p>
                     </div>
-                    <div class="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-500">Existing analysis engine</div>
                 </div>
 
                 <form id="repository-form" action="/load-repository" method="post" class="mt-6 space-y-5">
@@ -2064,10 +2139,10 @@ def root():
 
                     <div class="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
                         <section class="glass rounded-2xl p-5">
-                            <div class="text-sm font-medium text-slate-300">Local Repository</div>
-                            <p class="mt-2 text-sm leading-6 text-slate-500">Recommended for repositories already on this machine.</p>
+                            <div class="text-sm font-medium text-slate-300">Folder on this computer</div>
+                            <p class="mt-2 text-sm leading-6 text-slate-500">Any folder with Python, JavaScript/TypeScript, Java, Kotlin or Go code.</p>
                             <button type="button" id="browse-folders" class="source-btn glass-btn mt-5 w-full rounded-xl px-5 py-4 text-base font-semibold">
-                                Select Local Repository
+                                Choose a folder
                             </button>
 
                             <div id="selected-repository-panel" class="mt-5 hidden rounded-2xl border border-emerald-300/15 bg-emerald-950/10 p-4">
@@ -2081,7 +2156,7 @@ def root():
                         </section>
 
                         <section class="glass rounded-2xl p-5">
-                            <div class="text-sm font-medium text-slate-300">GitHub Repository</div>
+                            <div class="text-sm font-medium text-slate-300">GitHub link</div>
                             <p class="mt-2 text-sm leading-6 text-slate-500">Paste a public GitHub repository URL.</p>
                             <input
                                 id="github-target"
@@ -2130,23 +2205,9 @@ def root():
                 </div>
             </div>
 
-            <section class="mx-auto mt-10 max-w-5xl">
-                <div class="mb-4 flex items-center justify-between gap-4">
-                    <h2 class="text-xl font-semibold text-white">Pinned Repositories</h2>
-                    <div class="text-sm text-slate-500">Favorites stay at the top.</div>
-                </div>
-                <div class="grid gap-3">{pinned_html}</div>
-            </section>
-
-            <section class="mx-auto mt-8 max-w-5xl">
-                <div class="mb-4 flex items-center justify-between gap-4">
-                    <h2 class="text-xl font-semibold text-white">Recent Repositories</h2>
-                    <div class="text-sm text-slate-500">Previously analyzed projects.</div>
-                </div>
-                <div class="grid gap-3">{recent_html}</div>
-            </section>
         </main>
         {repository_picker_script()}
+        {open_project_script()}
     </body>
     </html>
     """
@@ -2543,16 +2604,19 @@ def git_file_state(project_path, file_path):
 
 
 def ci_workflow_uses_adre(project_path):
-    workflows = os.path.join(project_path, ".github", "workflows")
-    try:
-        names = sorted(os.listdir(workflows))
-    except OSError:
-        return False
+    """True when a workflow in the project (or at its repository root) runs ADRE."""
+    folders = [os.path.join(project_path, ".github", "workflows"), os.path.dirname(workflow_path(project_path))]
+    names = []
+    for workflows in dict.fromkeys(os.path.realpath(folder) for folder in folders):
+        try:
+            names.extend(os.path.join(workflows, name) for name in sorted(os.listdir(workflows)))
+        except OSError:
+            continue
     for name in names:
         if not name.endswith((".yml", ".yaml")):
             continue
         try:
-            with open(os.path.join(workflows, name), "r", encoding="utf-8", errors="replace") as handle:
+            with open(name, "r", encoding="utf-8", errors="replace") as handle:
                 text = handle.read(200000)
         except OSError:
             continue
@@ -2593,12 +2657,23 @@ def onboarding_steps(project_path):
             "detail": "The same check the GitHub Action runs, on your checked-out branch.",
             "done": None,
         })
-        steps.append({
-            "key": "ci",
-            "title": "Check every pull request on GitHub",
-            "detail": "Add the workflow below (or run adre init), commit it and push. No other setup is needed.",
-            "done": ci_workflow_uses_adre(project_path),
-        })
+        ci_file = workflow_path(project_path)
+        ci_state = git_file_state(project_path, ci_file) if os.path.isfile(ci_file) else None
+        if ci_state in ("untracked", "changed"):
+            steps.append({
+                "key": "ci_push",
+                "title": "Check every pull request on GitHub",
+                "detail": "The check is added to {0}. Commit and push it; pull requests are checked from then on.".format(WORKFLOW_REL_PATH),
+                "done": False,
+                "command": ci_commit_command(project_path, ci_file),
+            })
+        else:
+            steps.append({
+                "key": "ci",
+                "title": "Check every pull request on GitHub",
+                "detail": "One click adds a GitHub workflow file to this repository; then you commit and push it. No other setup is needed.",
+                "done": ci_workflow_uses_adre(project_path),
+            })
         pinned_detail = {
             "untracked": "Saved but not committed: commit .adre/baseline.json on your main branch.",
             "changed": "The saved baseline has uncommitted changes: commit them on your main branch.",
@@ -2619,6 +2694,27 @@ def ci_snippet(project_path):
     return workflow_yaml(project_path)
 
 
+def ci_commit_command(project_path, ci_file):
+    relative = os.path.relpath(ci_file, os.path.realpath(project_path))
+    return 'git add {0} && git commit -m "Add ADRE architecture check" && git push'.format(relative)
+
+
+def add_workflow(path):
+    project_path = resolve_repository_path(path)
+    ensure_repository_context(project_path)
+    if git_root(project_path) is None:
+        return HTMLResponse("This folder is not a git repository, so there is nothing to push to GitHub.", status_code=400)
+    try:
+        path, outcome = write_workflow(project_path)
+    except (OSError, ValueError) as exc:
+        return HTMLResponse("The workflow could not be written: {0}".format(escape(str(exc))), status_code=500)
+    if outcome == "exists" and not ci_workflow_uses_adre(project_path):
+        return HTMLResponse(
+            "{0} already exists and does not run ADRE; it was left unchanged.".format(escape(path)), status_code=409
+        )
+    return RedirectResponse("/dashboard?path={0}".format(quote(project_path)), status_code=303)
+
+
 def render_onboarding(project_path, encoded_path, select=""):
     steps = onboarding_steps(project_path)
     trackable = [step for step in steps if step["done"] is not None and not step.get("optional")]
@@ -2634,8 +2730,13 @@ def render_onboarding(project_path, encoded_path, select=""):
         ),
         "review": '<a href="/review?path={0}{1}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Open review</a>'.format(encoded_path, extra),
         "branch": '<a href="/review-branch?path={0}" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Review a branch</a>'.format(encoded_path),
-        "ci": '<details class="w-full"><summary class="glass-btn inline-flex cursor-pointer rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Show workflow</summary>'
-              '<p class="mt-3 text-xs text-slate-400">Save as <code>.github/workflows/architecture.yml</code>:</p>'
+        "ci": post_button(
+            "/add-workflow",
+            {"path": project_path},
+            "Add the GitHub check",
+            "glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold",
+        ) + '<details class="w-full"><summary class="glass-btn inline-flex cursor-pointer rounded-xl px-4 py-2 text-sm font-medium text-slate-200">Show the file it adds</summary>'
+              '<p class="mt-3 text-xs text-slate-400">It adds <code>.github/workflows/architecture.yml</code>:</p>'
               '<pre class="glass mt-2 overflow-x-auto rounded-xl p-3 font-mono text-xs text-slate-200">{0}</pre></details>'.format(escape(ci_snippet(project_path))),
     }
     done_count = sum(1 for step in trackable if step["done"])
@@ -2646,6 +2747,8 @@ def render_onboarding(project_path, encoded_path, select=""):
         else:
             marker = '<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 text-sm text-slate-300">{0}</span>'.format(number)
         action = "" if step["done"] else actions.get(step["key"], "")
+        if not step["done"] and step.get("command"):
+            action = '<pre class="glass w-full overflow-x-auto rounded-xl p-3 font-mono text-xs text-slate-200">{0}</pre>'.format(escape(step["command"]))
         items.append(
             '<li class="flex gap-4" data-onboarding-step="{key}" data-done="{done}">{marker}<div class="min-w-0 flex-1">'
             '<div class="font-medium {title_class}">{title}</div>'
@@ -4334,6 +4437,14 @@ async def save_baseline_post(request: Request):
     if error:
         return error
     return save_baseline(fields.get("path", ""), fields.get("select", ""))
+
+
+@app.post("/add-workflow")
+async def add_workflow_post(request: Request):
+    fields, error = await read_form(request)
+    if error:
+        return error
+    return add_workflow(fields.get("path", ""))
 
 
 @app.post("/accept")

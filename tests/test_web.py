@@ -78,6 +78,8 @@ class WebTestCase(unittest.TestCase):
         patches = [
             mock.patch.object(repositories, "REGISTRY_FILE", os.path.join(self.state, "registry.json")),
             mock.patch.object(repositories, "TEMP_REPOSITORY_ROOT", os.path.join(self.state, "clones")),
+            # The home page lists projects found on this computer; keep tests off the real home folder.
+            mock.patch.object(web, "discover_local_projects", return_value=[]),
         ]
         for patch in patches:
             patch.start()
@@ -412,7 +414,32 @@ class OnboardingTests(WebTestCase):
 
         write_tree(self.root, {".github/workflows/architecture.yml": "steps:\n  - uses: christiangebru/architect-reviewer@v0\n"})
         body = self.dashboard()
-        self.assertNotIn("data-onboarding", body)
+        # Written but not pushed yet: the checklist says how to commit it.
+        self.assertFalse(self.step_done(body, "ci_push"))
+        self.assertIn("git add .github/workflows/architecture.yml &amp;&amp; git commit", body)
+        commit_all(self.root, "ci")
+        self.assertNotIn("data-onboarding", self.dashboard())
+
+    def test_add_the_github_check_in_one_click(self):
+        init_repo(self.root)
+        commit_all(self.root, "initial")
+        self.assertIn("Add the GitHub check", self.dashboard())
+        status, headers, _ = self.post("/add-workflow", {"path": self.root})
+        self.assertEqual(status, 303)
+        with open(os.path.join(self.root, ".github", "workflows", "architecture.yml"), encoding="utf-8") as handle:
+            self.assertIn("christiangebru/architect-reviewer@v0", handle.read())
+        body = self.dashboard()
+        self.assertFalse(self.step_done(body, "ci_push"))
+        self.assertNotIn("Add the GitHub check", body)
+
+    def test_add_the_github_check_keeps_an_unrelated_workflow(self):
+        init_repo(self.root)
+        write_tree(self.root, {".github/workflows/architecture.yml": "name: mine\n"})
+        commit_all(self.root, "initial")
+        status, _, body = self.post("/add-workflow", {"path": self.root})
+        self.assertEqual(status, 409)
+        with open(os.path.join(self.root, ".github", "workflows", "architecture.yml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "name: mine\n")
 
     def test_ci_step_alone_completes_the_checklist(self):
         init_repo(self.root)
