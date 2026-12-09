@@ -11,6 +11,12 @@ The package version (`adre --version`) is separate from the analyzer version sho
 - **Simpler menu.** Four items: Projects, Review, Rules, Explore. Graph, Decisions, History (evolution) and Stability are tabs inside Explore. The project name and "checked 5 minutes ago" replace the raw timestamp in the header, and the menu fits on a phone.
 - Without a saved baseline outside git, the page now asks you to save one (status 200) instead of returning 404.
 
+### Web UI: plain language and offline
+- **Plain wording.** Explore pages have plain titles and one-line explanations ("What to fix first", "How this project is built", "How the structure changed over time", "Stability"); jargon like "governance signal", "blast radius" and "Repeat Offenders" is gone, finding titles match the PR comment ("Layer skipped"), and the overview no longer says "detected as a insufficient".
+- **One score.** Health (0–100) is the only score. Stability and swings between commits are shown as words (Steady / Some churn / Unsteady).
+- **Works offline.** The stylesheet ships with the package (`adre/static/adre.css`, built by `scripts/build-css.sh`) instead of loading Tailwind from a CDN. Only the Graph tab still loads its graph library from the internet.
+- Readable dates ("checked 5 minutes ago", `2026-12-07 20:41`), `~/` paths, higher-contrast grey text, and "Check again" instead of "Reanalyze".
+
 ## [0.4.0] - 2026-12-07
 
 Start from the web UI: `adre` opens your browser with the projects on your computer listed.
