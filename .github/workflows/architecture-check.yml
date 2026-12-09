@@ -19,6 +19,6 @@ jobs:
           fetch-depth: 0
 
       # Dogfooding: run this repository's own action. Other repositories use
-      # `uses: christiangebru/architect-reviewer@v0.4.0` instead of `uses: ./`.
+      # `uses: christiangebru/architect-reviewer@v0.5.0` instead of `uses: ./`.
       - name: Review pull request against architecture baseline
         uses: ./
