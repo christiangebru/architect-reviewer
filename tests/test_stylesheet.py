@@ -30,6 +30,8 @@ class StylesheetTests(unittest.TestCase):
         missing = set()
         for value in re.findall(r'class="([^"{}]*)"', self.source):
             for token in value.split():
+                if re.search(r"[^\w:/\[\].%#-]", token) or not re.search(r"[a-z]", token):
+                    continue  # built by script code, e.g. class="' + kind + '"
                 if token in custom or "." + css_escape(token) in self.css:
                     continue
                 # Hooks for scripts/tests (no styling) and the severity/status families defined in <style>.

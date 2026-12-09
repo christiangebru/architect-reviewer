@@ -11,6 +11,12 @@ The package version (`adre --version`) is separate from the analyzer version sho
 - **Simpler menu.** Four items: Projects, Review, Rules, Explore. Graph, Decisions, History (evolution) and Stability are tabs inside Explore. The project name and "checked 5 minutes ago" replace the raw timestamp in the header, and the menu fits on a phone.
 - Without a saved baseline outside git, the page now asks you to save one (status 200) instead of returning 404.
 
+### Dependency graph and code snippets
+- **A graph you can read.** Layered projects are drawn one layer per row, top to bottom, so an import that skips or climbs a layer stands out; other projects are grouped by folder. The layout is fixed (no random shuffling between visits), and labels stay unique (`core/__init__.py`, not five `__init__.py`).
+- **Accurate lines.** Only imports ADRE resolved to project files are drawn (the old fallback that drew outside packages as nodes is gone). New drift is red, imports that break the layering orange, circular imports amber (found from the graph itself, closing edge included), and imports used only for type checking or inside a function dashed.
+- **Details on click.** Clicking a file shows its layer, what it imports and what imports it, and its findings; clicking a line shows the import in its code. Search for a file, show only problems, hide type-only imports, and open files in your editor from the panel.
+- **Code snippets for findings.** Each finding now shows its code right away: line numbers, light syntax colouring for all supported languages, the offending import highlighted with a note under it ("Layer skipped: imports … · added in this change"), and lines your change added marked with `+` (compared with the last commit, or with the base branch on Review a branch).
+
 ### Web UI: plain language and offline
 - **Plain wording.** Explore pages have plain titles and one-line explanations ("What to fix first", "How this project is built", "How the structure changed over time", "Stability"); jargon like "governance signal", "blast radius" and "Repeat Offenders" is gone, finding titles match the PR comment ("Layer skipped"), and the overview no longer says "detected as a insufficient".
 - **One score.** Health (0–100) is the only score. Stability and swings between commits are shown as words (Steady / Some churn / Unsteady).

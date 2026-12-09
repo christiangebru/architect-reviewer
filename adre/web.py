@@ -34,6 +34,8 @@ from adre.core.declared import (
 from adre.core.git_intelligence import run_git, run_git_command
 from adre.core.setup import WORKFLOW_REL_PATH, git_root, workflow_path, workflow_yaml, write_workflow
 from adre.core.pr_comment import TITLES as FINDING_TITLES, fix_hint
+from adre.graph_view import build_graph_view
+from adre.snippets import changed_lines, highlight_line, language_for
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
 from adre.core.decision_engine import generate_architecture_decisions
@@ -501,32 +503,45 @@ def liquid_glass_styles():
             min-height: 0;
             overflow: hidden;
         }
+        .snippet { border-radius: 14px; border: 1px solid rgba(255,255,255,0.09); background: rgba(10,12,15,0.58); overflow: hidden; }
+        .snippet-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 8px 14px; font-size: 12px; color: rgb(203,213,225); border-bottom: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03); }
+        .snippet-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+        .snippet-tag { border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); padding: 1px 8px; font-size: 11px; color: rgb(148,163,184); }
         .code-block {
-            border-radius: 14px;
-            border: 1px solid rgba(255,255,255,0.09);
-            background: rgba(10,12,15,0.58);
             color: #d1d5db;
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-            font-size: 12px;
-            line-height: 1.65;
+            font-size: 12.5px;
+            line-height: 1.7;
             overflow-x: auto;
+            padding: 8px 0;
         }
         .code-line {
             display: grid;
-            grid-template-columns: 4.25rem minmax(0, 1fr);
-            gap: 1rem;
-            padding: 0 14px;
+            grid-template-columns: 1.4rem 3rem minmax(0, 1fr);
+            gap: 0.75rem;
+            padding: 0 14px 0 6px;
             white-space: pre;
+            min-width: max-content;
         }
+        .code-text { min-width: 0; }
+        .code-gutter { color: rgb(110,231,183); text-align: center; user-select: none; font-weight: 700; }
         .code-line-number {
-            color: rgba(148,163,184,0.68);
+            color: rgba(148,163,184,0.75);
             text-align: right;
             user-select: none;
         }
+        .code-line.is-added { background: rgba(16,185,129,0.08); }
         .code-line.is-highlighted {
-            background: rgba(245,158,11,0.13);
-            box-shadow: inset 2px 0 0 rgba(245,158,11,0.48);
+            background: rgba(244,63,94,0.16);
+            box-shadow: inset 3px 0 0 rgba(251,113,133,0.85);
         }
+        .code-note { padding: 2px 14px 6px 5.6rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; color: rgb(253,164,175); white-space: normal; }
+        .code-more { padding: 6px 14px 8px; font-size: 11.5px; color: rgb(148,163,184); border-top: 1px solid rgba(255,255,255,0.06); }
+        .tok-keyword { color: #c4b5fd; }
+        .tok-string { color: #86efac; }
+        .tok-comment { color: #64748b; font-style: italic; }
+        .tok-number { color: #fcd34d; }
         .code-empty {
             border-radius: 14px;
             border: 1px solid rgba(255,255,255,0.09);
@@ -757,6 +772,40 @@ def liquid_glass_styles():
         .layer-arrow { text-align: center; color: rgb(100,116,139); font-size: 14px; line-height: 20px; }
         .project-details > summary { list-style: none; }
         .project-details > summary::-webkit-details-marker { display: none; }
+
+        /* Dependency graph */
+        .graph-stat { display: inline-flex; gap: 8px; align-items: baseline; border-radius: 10px; padding: 5px 10px; font-size: 12px;
+            color: rgb(148,163,184); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); }
+        .graph-stat b { color: white; font-size: 14px; }
+        .graph-stat.stat-drift b { color: #fda4af; } .graph-stat.stat-violation b { color: #fdba74; } .graph-stat.stat-cycle b { color: #fcd34d; }
+        .graph-toolbar { position: absolute; left: 16px; top: 12px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+            padding: 8px 10px; border-radius: 14px; background: rgba(22,24,28,0.88); border: 1px solid rgba(255,255,255,0.10); backdrop-filter: blur(8px); max-width: calc(100% - 32px); }
+        .graph-search { width: 210px; border-radius: 9px; padding: 5px 10px; font-size: 13px; color: #e2e8f0; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.12); outline: none; }
+        .graph-search:focus { border-color: rgba(125,211,252,0.6); }
+        .graph-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: rgb(203,213,225); cursor: pointer; }
+        .graph-legend { position: absolute; left: 16px; bottom: 14px; z-index: 10; display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px;
+            font-size: 11.5px; color: rgb(203,213,225); background: rgba(22,24,28,0.88); border: 1px solid rgba(255,255,255,0.10); }
+        .lg-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid rgba(203,213,225,0.5); margin-right: 8px; vertical-align: middle; }
+        .lg-drift { border-top: 3px solid #fb7185; } .lg-violation { border-top-color: rgb(251,146,60); } .lg-cycle { border-top-color: rgb(251,191,36); }
+        .lg-soft { border-top-style: dashed; }
+        .lg-box { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin: 0 12px 0 4px; vertical-align: middle; }
+        .lg-hub { background: #3a3222; border: 1px solid rgba(251,191,36,0.6); }
+        .graph-panel { position: absolute; right: 16px; top: 12px; bottom: 14px; z-index: 15; width: min(440px, calc(100% - 32px)); overflow-y: auto;
+            padding: 18px; border-radius: 16px; background: rgba(22,24,28,0.96); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
+        .graph-close { position: absolute; right: 12px; top: 8px; font-size: 22px; color: rgb(148,163,184); }
+        .graph-close:hover { color: white; }
+        .graph-list { margin-top: 6px; display: grid; gap: 4px; font-size: 13px; }
+        .graph-link { color: #bae6fd; text-align: left; word-break: break-all; }
+        .graph-link:hover { text-decoration: underline; }
+        .edge-chip { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; color: rgb(203,213,225); border: 1px solid rgba(255,255,255,0.14); }
+        .chip-drift { color: #fecdd3; border-color: rgba(251,113,133,0.6); background: rgba(244,63,94,0.15); }
+        .chip-violation, .chip-upward { color: #fed7aa; border-color: rgba(251,146,60,0.6); }
+        .chip-cycle { color: #fde68a; border-color: rgba(251,191,36,0.6); }
+        .graph-finding { border-radius: 10px; padding: 8px 10px; background: rgba(251,146,60,0.08); border: 1px solid rgba(251,146,60,0.25); color: rgb(226,232,240); }
+        .graph-finding.is-drift { background: rgba(244,63,94,0.10); border-color: rgba(251,113,133,0.35); }
+        .graph-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 5; max-width: 420px; text-align: center;
+            padding: 16px 20px; border-radius: 14px; color: rgb(203,213,225); background: rgba(22,24,28,0.9); border: 1px solid rgba(255,255,255,0.1); font-size: 14px; }
+        @media (max-width: 768px) { .graph-legend { display: none; } .graph-search { width: 150px; } }
     </style>
     """
 
@@ -1082,60 +1131,86 @@ def find_issue_line(project_path, issue):
     return 1
 
 
-def code_preview(project_path, issue, context=5):
-    absolute_path = resolve_project_file(project_path, issue.get("file"))
+def code_preview(project_path, issue, context=4, diff_base=None, note=None, show_changes=True):
+    """The finding's line in context: line numbers, light syntax colours,
+    lines this change added marked with +, and a note under the offending
+    line. `diff_base` is the branch to compare with (default: last commit)."""
+    file_path = issue.get("file") or ""
+    absolute_path = resolve_project_file(project_path, file_path)
+
+    def empty(message, line=1):
+        return {
+            "line_start": line, "line_end": line, "highlight_start": line, "highlight_end": line,
+            "html": '<div class="code-empty">{0}</div>'.format(escape(message)),
+        }
+
     if not absolute_path or not os.path.isfile(absolute_path):
-        return {
-            "line_start": 1,
-            "line_end": 1,
-            "highlight_start": 1,
-            "highlight_end": 1,
-            "html": '<div class="code-empty">Source file is not available from this runtime.</div>',
-        }
-
-    highlight_line = find_issue_line(project_path, issue)
+        return empty("Source file is not available from this runtime.")
+    highlight = find_issue_line(project_path, issue)
     try:
-        with open(absolute_path, "r", encoding="utf-8") as source:
-            lines = source.readlines()
+        with open(absolute_path, "r", encoding="utf-8", errors="replace") as source:
+            lines = source.read().splitlines()
     except OSError:
-        return {
-            "line_start": highlight_line,
-            "line_end": highlight_line,
-            "highlight_start": highlight_line,
-            "highlight_end": highlight_line,
-            "html": '<div class="code-empty">Source preview could not be read.</div>',
-        }
-
+        return empty("Source preview could not be read.", highlight)
     if not lines:
-        return {
-            "line_start": 1,
-            "line_end": 1,
-            "highlight_start": 1,
-            "highlight_end": 1,
-            "html": '<div class="code-empty">Source file is empty.</div>',
-        }
+        return empty("Source file is empty.")
+    highlight = min(max(1, highlight), len(lines))
 
-    start = max(1, highlight_line - context)
-    end = min(len(lines), highlight_line + context)
-    rendered_lines = []
-    for line_number in range(start, end + 1):
-        line = lines[line_number - 1].rstrip("\n")
-        highlighted = " is-highlighted" if line_number == highlight_line else ""
-        rendered_lines.append(
-            f"""
-            <div class="code-line{highlighted}">
-                <span class="code-line-number">{line_number}</span>
-                <span>{escape(line) or " "}</span>
-            </div>
-            """
+    changed, state = (set(), None)
+    if show_changes:
+        changed, state = changed_lines(project_path, file_path, diff_base)
+    if state == "new":
+        changed = set(range(1, len(lines) + 1))
+    language = language_for(file_path)
+    start = max(1, highlight - context)
+    end = min(len(lines), highlight + context)
+    outside = sorted(line for line in changed if line < start or line > end)
+
+    rows = []
+    for number in range(start, end + 1):
+        classes = ["code-line"]
+        if number == highlight:
+            classes.append("is-highlighted")
+        if number in changed:
+            classes.append("is-added")
+        rows.append(
+            '<div class="{0}"><span class="code-gutter">{1}</span><span class="code-line-number">{2}</span>'
+            '<span class="code-text">{3}</span></div>'.format(
+                " ".join(classes), "+" if number in changed else "", number,
+                highlight_line(lines[number - 1], language) or " ",
+            )
         )
+        if number == highlight and note:
+            added = " · added in this change" if highlight in changed else ""
+            rows.append('<div class="code-note">↑ {0}{1}</div>'.format(escape(note), added))
 
+    if state == "new":
+        status = "New file"
+    elif state == "changed":
+        status = "Lines marked + changed since {0}".format("the base branch" if diff_base else "the last commit")
+    elif state == "unchanged":
+        status = "Unchanged since {0}".format("the base branch" if diff_base else "the last commit")
+    else:
+        status = ""
+    more = ""
+    if outside and state == "changed":
+        more = '<div class="code-more">{0} more changed line{1} elsewhere in this file</div>'.format(
+            len(outside), "" if len(outside) == 1 else "s"
+        )
+    head = (
+        '<div class="snippet-head"><span class="font-mono">{0}:{1}</span>'
+        '<span class="snippet-tags">{2}{3}</span></div>'
+    ).format(
+        escape(file_path), highlight,
+        '<span class="snippet-tag">{0}</span>'.format(escape(language.title())) if language else "",
+        '<span class="snippet-tag">{0}</span>'.format(escape(status)) if status else "",
+    )
     return {
         "line_start": start,
         "line_end": end,
-        "highlight_start": highlight_line,
-        "highlight_end": highlight_line,
-        "html": f'<div class="code-block py-3">{"".join(rendered_lines)}</div>',
+        "highlight_start": highlight,
+        "highlight_end": highlight,
+        "html": '<div class="snippet">{0}<div class="code-block">{1}</div>{2}</div>'.format(head, "".join(rows), more),
     }
 
 
@@ -2895,12 +2970,15 @@ def home_relative(path):
     return "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
 
 
-def render_finding_cards(project_path, issues, accept=None):
+def render_finding_cards(project_path, issues, accept=None, diff_base=None):
     """New-drift findings: what happened, why it matters, how to fix, and
     the actions (open in editor, show code, accept with reason)."""
     cards = []
     for index, issue in enumerate(issues[:25], start=1):
-        preview = code_preview(project_path, issue)
+        title_for_note = FINDING_TITLES.get(issue.get("issue_type")) or issue_title(issue)
+        imported = issue.get("imported") or ""
+        note = "{0}: imports {1}".format(title_for_note, imported) if imported and " -> " not in imported else title_for_note
+        preview = code_preview(project_path, issue, diff_base=diff_base, note=note)
         targets = source_targets(project_path, issue, preview)
         severity = issue.get("severity", "low")
         title = FINDING_TITLES.get(issue.get("issue_type")) or issue_title(issue)
@@ -2941,22 +3019,21 @@ def render_finding_cards(project_path, issues, accept=None):
                 </div>
                 <div class="mt-1 break-all font-mono text-xs text-slate-400">{escape(location)}</div>
                 <dl class="mt-4 space-y-3">{rows_html}</dl>
+                <div id="finding-preview-{index}" class="code-preview is-open" data-code-preview>
+                    <div class="code-preview-inner">
+                        {preview["html"]}
+                    </div>
+                </div>
                 {details_html}
                 <div class="mt-4 flex flex-wrap items-center gap-2">
                     {post_button("/open", targets["open_fields"], "Open in editor", "glass-btn source-btn rounded-xl px-4 py-2 text-sm font-semibold")}
                     <button type="button" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-200"
                         data-preview-button data-show-label="Show code" data-hide-label="Hide code"
-                        aria-expanded="false" aria-controls="finding-preview-{index}">Show code</button>
+                        aria-expanded="true" aria-controls="finding-preview-{index}">Hide code</button>
                     <button type="button" class="glass-btn rounded-xl px-4 py-2 text-sm font-medium text-slate-300"
                         data-copy-path-button data-copy-path="{escape(targets["absolute_path"], quote=True)}">Copy path</button>
                 </div>
                 {render_accept_form(project_path, issue, accept) if accept is not None else ""}
-                <div id="finding-preview-{index}" class="code-preview" data-code-preview>
-                    <div class="code-preview-inner">
-                        <div class="mb-2 text-xs text-slate-400">Lines {preview["line_start"]}-{preview["line_end"]}</div>
-                        {preview["html"]}
-                    </div>
-                </div>
             </article>
             """
         )
@@ -3349,7 +3426,7 @@ def render_review_extras(comparison, notes=None, show_inferred=True):
     return "\n".join(sections)
 
 
-def render_warning_section(project_path, result, accept):
+def render_warning_section(project_path, result, accept, diff_base=None):
     """Findings below the fail-on threshold: shown, not failing."""
     warnings = result.get("warnings") or []
     if not warnings:
@@ -3362,7 +3439,7 @@ def render_warning_section(project_path, result, accept):
                     ({escape(result.get("fail_on_description") or "")}). Change it with <code>--fail-on</code>,
                     <code>ADRE_FAIL_ON</code> or the action's <code>fail-on</code> input.
                 </p>
-                <div class="mt-5 space-y-4">{render_issue_cards(project_path, warnings, accept=accept)}</div>
+                <div class="mt-5 space-y-4">{render_finding_cards(project_path, warnings, accept=accept, diff_base=diff_base)}</div>
             </section>
     """
 
@@ -3491,10 +3568,10 @@ def review_branch(path: str, base: str = "", accepted: str = ""):
             <section class="glass glass-card p-5">
                 <div class="text-sm font-medium text-slate-400">New drift on this branch</div>
                 <div class="mt-5 space-y-4">
-                    {render_issue_cards(project_path, drift, accept={"return_to": "branch", "base": base}) if drift else '<div class="text-sm text-slate-400">No new drift.</div>'}
+                    {render_finding_cards(project_path, drift, accept={"return_to": "branch", "base": base}, diff_base=base) if drift else '<div class="text-sm text-slate-400">No new drift.</div>'}
                 </div>
             </section>
-            {render_warning_section(project_path, result, {"return_to": "branch", "base": base})}
+            {render_warning_section(project_path, result, {"return_to": "branch", "base": base}, diff_base=base)}
             <div class="mt-6 space-y-6">{render_review_extras(result, notes)}</div>
     """
     return page_shell("Review a branch", encoded_path, repo_context, body, width="max-w-5xl", active="review")
@@ -4156,85 +4233,247 @@ def stability(path: str):
     """
 
 
+GRAPH_SCRIPT = r"""
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById('graph-data').textContent);
+  const CSRF = document.getElementById('graph-data').dataset.csrf;
+  const PROJECT = document.getElementById('graph-data').dataset.project;
+  const STATUS_TEXT = {
+    drift: 'New drift: this import breaks the established architecture',
+    violation: 'Breaks the layering (already in the code)',
+    cycle: 'Part of a circular import',
+    upward: 'Points up a layer',
+    normal: 'Normal import',
+  };
+  const cy = cytoscape({
+    container: document.getElementById('cy'),
+    elements: data.elements,
+    layout: { name: 'preset', fit: true, padding: 60 },
+    wheelSensitivity: 0.25,
+    minZoom: 0.08,
+    maxZoom: 2.5,
+    autoungrabify: false,
+    style: [
+      { selector: 'node.group', style: {
+          'shape': 'round-rectangle', 'background-color': 'rgba(148,163,184,0.06)', 'background-opacity': 1,
+          'border-width': 1, 'border-color': 'rgba(148,163,184,0.25)', 'label': 'data(label)',
+          'color': 'rgba(203,213,225,0.9)', 'font-size': 14, 'font-weight': 600, 'text-valign': 'top', 'text-halign': 'center',
+          'text-margin-y': -8, 'padding': 22, 'events': 'no' } },
+      { selector: 'node.layer-group', style: { 'background-color': 'rgba(125,211,252,0.05)', 'border-color': 'rgba(125,211,252,0.28)' } },
+      { selector: 'node[!group]', style: {
+          'shape': 'round-rectangle', 'width': 166, 'height': 34, 'background-color': '#273041',
+          'border-width': 1, 'border-color': 'rgba(255,255,255,0.18)', 'label': 'data(label)', 'color': '#e2e8f0',
+          'font-size': 11.5, 'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis', 'text-max-width': 150,
+          'min-zoomed-font-size': 6 } },
+      { selector: 'node.hotspot', style: { 'background-color': '#3a3222', 'border-color': 'rgba(251,191,36,0.6)' } },
+      { selector: 'node.in-cycle', style: { 'border-style': 'dashed', 'border-color': 'rgba(251,191,36,0.9)', 'border-width': 2 } },
+      { selector: 'node.has-issue', style: { 'border-color': 'rgba(251,146,60,0.95)', 'border-width': 2 } },
+      { selector: 'node.has-drift', style: { 'border-color': '#fb7185', 'border-width': 3, 'background-color': '#3b2330' } },
+      { selector: 'node.parse-error', style: { 'background-color': '#2a2a2a', 'color': '#94a3b8' } },
+      { selector: 'edge', style: {
+          'width': 1.4, 'line-color': 'rgba(203,213,225,0.28)', 'target-arrow-color': 'rgba(203,213,225,0.45)',
+          'target-arrow-shape': 'triangle', 'arrow-scale': 0.9, 'curve-style': 'bezier', 'opacity': 0.9 } },
+      { selector: 'edge.soft', style: { 'line-style': 'dashed', 'line-dash-pattern': [5, 4] } },
+      { selector: 'edge.upward', style: { 'line-color': 'rgba(251,146,60,0.55)', 'target-arrow-color': 'rgba(251,146,60,0.75)', 'width': 1.8 } },
+      { selector: 'edge.cycle', style: { 'line-color': 'rgba(251,191,36,0.85)', 'target-arrow-color': 'rgba(251,191,36,0.95)', 'width': 2.4 } },
+      { selector: 'edge.violation', style: { 'line-color': 'rgba(251,146,60,0.9)', 'target-arrow-color': 'rgba(251,146,60,1)', 'width': 2.6 } },
+      { selector: 'edge.drift', style: { 'line-color': '#fb7185', 'target-arrow-color': '#fb7185', 'width': 3.4, 'z-index': 20 } },
+      { selector: '.faded', style: { 'opacity': 0.2 } },
+      { selector: 'node.faded', style: { 'text-opacity': 0.25 } },
+      { selector: 'node.focus', style: { 'border-color': '#f8fafc', 'border-width': 3, 'z-index': 30 } },
+      { selector: 'edge.focus', style: { 'opacity': 1, 'width': 3, 'z-index': 25 } },
+      { selector: 'node.match', style: { 'border-color': '#7dd3fc', 'border-width': 3 } },
+      { selector: '.hidden-el', style: { 'display': 'none' } },
+    ],
+  });
+
+  const panel = document.getElementById('graph-panel');
+  const panelBody = document.getElementById('graph-panel-body');
+  const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function clearFocus() {
+    cy.elements().removeClass('faded focus');
+  }
+  function focusOn(collection) {
+    cy.elements().not('.group').addClass('faded');
+    collection.removeClass('faded').addClass('focus');
+  }
+  function openInEditor(file, line) {
+    const form = document.createElement('form');
+    form.method = 'post'; form.action = '/open'; form.target = '_blank';
+    for (const [name, value] of Object.entries({ csrf_token: CSRF, path: PROJECT + '/' + file, line: line || 1 })) {
+      const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input);
+    }
+    document.body.appendChild(form); form.submit(); form.remove();
+  }
+  async function loadSnippet(target, file, line, note) {
+    target.innerHTML = '<div class="code-empty">Loading code…</div>';
+    const query = new URLSearchParams({ path: PROJECT, file, line: line || 1, note: note || '' });
+    try {
+      const response = await fetch('/api/snippet?' + query.toString());
+      target.innerHTML = response.ok ? await response.text() : '<div class="code-empty">Code could not be loaded.</div>';
+    } catch (error) {
+      target.innerHTML = '<div class="code-empty">Code could not be loaded.</div>';
+    }
+  }
+  function fileLink(id) {
+    const node = cy.getElementById(id);
+    return '<button type="button" class="graph-link" data-jump="' + esc(id) + '">' + esc(node.data('label') || id) + '</button>';
+  }
+
+  function showNode(node) {
+    clearFocus();
+    const out = node.outgoers('edge'); const inc = node.incomers('edge');
+    focusOn(node.union(out).union(inc).union(out.targets()).union(inc.sources()));
+    const d = node.data();
+    const findings = (d.findings || []).map((f) =>
+      '<li class="graph-finding ' + (f.kind === 'drift' ? 'is-drift' : '') + '"><b>' + (f.kind === 'drift' ? 'New drift' : 'Existing problem') +
+      '</b> · ' + esc(f.text || f.type) + '</li>').join('');
+    const list = (edges, end) => edges.map((e) => '<li>' + fileLink(e[end]().id()) +
+      (e.data('status') !== 'normal' ? ' <span class="edge-chip chip-' + e.data('status') + '">' + esc(e.data('status') === 'drift' ? 'new drift' : e.data('status')) + '</span>' : '') +
+      (e.data('kind') === 'soft' ? ' <span class="edge-chip">type-only / deferred</span>' : '') + '</li>').join('');
+    panelBody.innerHTML =
+      '<div class="text-xs uppercase tracking-wide text-slate-400">' + esc(d.layer) + (d.role && d.role !== 'unknown' ? ' · ' + esc(d.role) : '') + '</div>' +
+      '<h2 class="mt-1 break-all text-base font-semibold text-white">' + esc(d.path) + '</h2>' +
+      '<div class="mt-2 flex flex-wrap gap-2 text-xs text-slate-300"><span class="edge-chip">imports ' + d.imports + '</span><span class="edge-chip">imported by ' + d.importedBy + '</span>' +
+      (d.cycle ? '<span class="edge-chip chip-cycle">in a cycle</span>' : '') + (node.hasClass('hotspot') ? '<span class="edge-chip chip-upward">hub</span>' : '') + '</div>' +
+      (d.parseError ? '<p class="mt-2 text-xs text-amber-200">Could not be parsed: ' + esc(d.parseError) + '</p>' : '') +
+      (findings ? '<ul class="mt-3 space-y-2 text-sm">' + findings + '</ul>' : '') +
+      '<div class="mt-3 flex flex-wrap gap-2"><button type="button" class="glass-btn source-btn rounded-xl px-3 py-1.5 text-sm font-semibold" data-open="' + esc(d.path) + '">Open in editor</button></div>' +
+      '<div class="mt-4 text-sm font-medium text-slate-300">Imports (' + out.length + ')</div><ul class="graph-list">' + (list(out, 'target') || '<li class="text-slate-400">None</li>') + '</ul>' +
+      '<div class="mt-3 text-sm font-medium text-slate-300">Imported by (' + inc.length + ')</div><ul class="graph-list">' + (list(inc, 'source') || '<li class="text-slate-400">None</li>') + '</ul>';
+    panel.classList.remove('hidden');
+  }
+
+  function showEdge(edge) {
+    clearFocus();
+    focusOn(edge.union(edge.source()).union(edge.target()));
+    const d = edge.data();
+    const line = (d.lines && d.lines[0]) || 1;
+    panelBody.innerHTML =
+      '<div class="text-xs uppercase tracking-wide text-slate-400">Import</div>' +
+      '<h2 class="mt-1 text-base font-semibold text-white">' + fileLink(d.source) + ' <span class="text-slate-400">imports</span> ' + fileLink(d.target) + '</h2>' +
+      '<div class="mt-2 flex flex-wrap gap-2 text-xs"><span class="edge-chip chip-' + esc(d.status) + '">' + esc(STATUS_TEXT[d.status] || d.status) + '</span>' +
+      (d.kind === 'soft' ? '<span class="edge-chip">only for type checking or inside a function</span>' : '') + '</div>' +
+      (d.problem ? '<p class="mt-3 text-sm leading-6 text-slate-200">' + esc(d.problem) + '</p>' : '') +
+      '<div class="mt-3" id="edge-snippet"></div>' +
+      '<div class="mt-3"><button type="button" class="glass-btn source-btn rounded-xl px-3 py-1.5 text-sm font-semibold" data-open="' + esc(d.source) + '" data-line="' + line + '">Open in editor</button></div>';
+    panel.classList.remove('hidden');
+    loadSnippet(document.getElementById('edge-snippet'), d.source, line, d.status === 'normal' ? '' : (STATUS_TEXT[d.status] || ''));
+  }
+
+  cy.on('tap', 'node[!group]', (event) => showNode(event.target));
+  cy.on('tap', 'edge', (event) => showEdge(event.target));
+  cy.on('tap', (event) => { if (event.target === cy) { clearFocus(); panel.classList.add('hidden'); } });
+  panel.addEventListener('click', (event) => {
+    const jump = event.target.closest('[data-jump]');
+    if (jump) { const node = cy.getElementById(jump.dataset.jump); cy.animate({ center: { eles: node }, duration: 250 }); showNode(node); return; }
+    const open = event.target.closest('[data-open]');
+    if (open) openInEditor(open.dataset.open, open.dataset.line);
+  });
+  document.getElementById('graph-close').addEventListener('click', () => { clearFocus(); panel.classList.add('hidden'); });
+
+  // Problems only / type-only toggles.
+  const problemsToggle = document.getElementById('toggle-problems');
+  const softToggle = document.getElementById('toggle-soft');
+  function applyFilters() {
+    cy.batch(() => {
+      cy.elements().removeClass('hidden-el');
+      if (!softToggle.checked) cy.edges('.soft').addClass('hidden-el');
+      if (problemsToggle.checked) {
+        const bad = cy.edges().filter((e) => e.data('status') !== 'normal' && !e.hasClass('hidden-el'));
+        const keep = bad.connectedNodes().union(cy.nodes('.has-drift, .has-issue, .in-cycle'));
+        cy.nodes('[!group]').difference(keep).addClass('hidden-el');
+        cy.edges().difference(bad).addClass('hidden-el');
+        cy.nodes('.group').forEach((group) => { if (group.children().not('.hidden-el').length === 0) group.addClass('hidden-el'); });
+      }
+    });
+  }
+  problemsToggle.addEventListener('change', applyFilters);
+  softToggle.addEventListener('change', applyFilters);
+
+  // Search.
+  const search = document.getElementById('graph-search');
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    cy.nodes().removeClass('match');
+    if (!query) return;
+    const hits = cy.nodes('[!group]').filter((node) => node.data('path').toLowerCase().includes(query));
+    hits.addClass('match');
+    document.getElementById('graph-search-count').textContent = hits.length ? hits.length + ' found' : 'none';
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const first = cy.nodes('.match').first();
+    if (first.length) { cy.animate({ center: { eles: first }, zoom: Math.max(cy.zoom(), 1), duration: 250 }); showNode(first); }
+  });
+
+  document.getElementById('zoom-in').addEventListener('click', () => cy.zoom({ level: cy.zoom() * 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }));
+  document.getElementById('zoom-out').addEventListener('click', () => cy.zoom({ level: cy.zoom() / 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }));
+  document.getElementById('fit').addEventListener('click', () => cy.fit(cy.elements().not('.hidden-el'), 60));
+
+  if (window.innerHeight < 760) document.querySelector('.graph-legend').removeAttribute('open');
+  window.adreGraph = cy;
+})();
+</script>
+"""
+
+
+@app.get("/api/snippet", response_class=HTMLResponse)
+def snippet(path: str, file: str, line: int = 1, note: str = ""):
+    """One code snippet (HTML) for the graph's side panel. Only files inside
+    the project are served."""
+    project_path = resolve_repository_path(path)
+    root = os.path.realpath(project_path)
+    if not file or os.path.isabs(file):
+        return HTMLResponse('<div class="code-empty">No file.</div>', status_code=400)
+    full = os.path.realpath(os.path.join(root, file))
+    if not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return HTMLResponse('<div class="code-empty">File not found in this project.</div>', status_code=404)
+    preview = code_preview(root, {"file": os.path.relpath(full, root), "line": max(1, int(line or 1))}, note=note[:200] or None)
+    return HTMLResponse(preview["html"])
+
+
 @app.get("/graph", response_class=HTMLResponse)
 def graph(path: str, select: str = ""):
     project_path = resolve_repository_path(path)
     repo_context = ensure_repository_context(project_path)
-    analysis = analyze_project_architecture(project_path, selected_paths=parse_select_query(select))
-    dependency_graph = analysis.get("dependency_graph", {})
-    resolved_graph = analysis.get("resolved_graph", {})
-    hotspot_nodes = {item.get("file") for item in analysis.get("hotspot_files", [])}
-    cycle_edges = set()
+    selected_paths = parse_select_query(select)
+    analysis = analyze_project_architecture(project_path, selected_paths=selected_paths)
+    comparison = None
+    try:
+        review = review_working_tree(project_path, selected_paths=selected_paths, analysis=analysis)
+        if review.get("status") == "ok":
+            comparison = review.get("comparison")
+    except Exception:
+        comparison = None
+    view = build_graph_view(analysis, comparison)
     encoded_path = quote(project_path)
+    counts = view["counts"]
+    graph_json = json.dumps({"elements": view["elements"], "counts": counts}).replace("</", "<\\/")
 
-    for cycle in analysis.get("cycles", []):
-        for source, target in zip(cycle, cycle[1:]):
-            cycle_edges.add((source, target))
+    if view["layered"]:
+        how = "Files are grouped by layer, top to bottom ({0}). Imports should point down; red lines are new drift.".format(
+            escape(" → ".join(view["chain"]))
+        )
+    else:
+        how = "ADRE found no clear layers here, so files are grouped by folder. Click a file or a line for details."
 
-    elements = []
-    node_ids = set()
+    def chip(label, value, tone=""):
+        return '<span class="graph-stat {0}"><span>{1}</span><b>{2}</b></span>'.format(tone, label, value)
 
-    for file_path in sorted(dependency_graph):
-        label = os.path.basename(file_path) or file_path
-        classes = []
-
-        if file_path in hotspot_nodes:
-            classes.append("hotspot")
-
-        node_ids.add(file_path)
-        elements.append({
-            "data": {
-                "id": file_path,
-                "label": label,
-                "fullLabel": file_path,
-            },
-            "classes": " ".join(classes),
-        })
-
-    edge_count = 0
-
-    for source, targets in sorted(resolved_graph.items()):
-        for target in sorted(targets):
-            if source not in dependency_graph or target not in dependency_graph:
-                continue
-
-            edge_count += 1
-            elements.append({
-                "data": {
-                    "id": f"edge-{edge_count}",
-                    "source": source,
-                    "target": target,
-                },
-                "classes": "cycle-edge" if (source, target) in cycle_edges else "normal-edge",
-            })
-
-    if edge_count == 0:
-        for source, data in sorted(dependency_graph.items()):
-            for imported in sorted(data.get("imports", [])):
-                external_id = f"external::{imported}"
-
-                if external_id not in node_ids:
-                    node_ids.add(external_id)
-                    elements.append({
-                        "data": {
-                            "id": external_id,
-                            "label": imported.split(".")[-1],
-                            "fullLabel": imported,
-                        },
-                        "classes": "external",
-                    })
-
-                edge_count += 1
-                elements.append({
-                    "data": {
-                        "id": f"edge-{edge_count}",
-                        "source": source,
-                        "target": external_id,
-                    },
-                    "classes": "normal-edge",
-                })
-
-    graph_data = json.dumps(elements).replace("</", "<\\/")
+    stats = (
+        chip("Files", view["file_count"]) + chip("Imports", view["edge_count"])
+        + (chip("New drift", counts["drift"], "stat-drift") if view["has_review"] else "")
+        + chip("Break layering", counts["violation"] + counts["upward"], "stat-violation")
+        + chip("In cycles", counts["cycle"], "stat-cycle")
+    )
+    empty = ""
+    if not view["file_count"]:
+        empty = '<div class="graph-empty">No Python, JavaScript/TypeScript, Java, Kotlin or Go files were found in this project.</div>'
+    elif not view["edge_count"]:
+        empty = '<div class="graph-empty">None of these files import each other, so there are no lines to draw. Imports of outside packages are not shown.</div>'
 
     return f"""
     <!doctype html>
@@ -4242,7 +4481,7 @@ def graph(path: str, select: str = ""):
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>ADRE Dependency Graph</title>
+        <title>Dependency graph · ADRE</title>
         <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
         {liquid_glass_styles()}
         <link rel="stylesheet" href="/static/adre.css">
@@ -4250,243 +4489,49 @@ def graph(path: str, select: str = ""):
     <body class="app-bg h-screen overflow-hidden text-slate-100 antialiased">
         <main class="flex h-screen flex-col">
             {product_nav(encoded_path, repo_context, active="explore")}
-        {explore_tabs("graph", encoded_path)}
-            <header class="glass-nav px-6 py-4">
-                <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            {explore_tabs("graph", encoded_path)}
+            <header class="px-4 py-4 md:px-6">
+                <div class="mx-auto flex max-w-6xl flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                     <div>
                         <h1 class="text-2xl font-semibold tracking-tight text-white">Dependency graph</h1>
-                        <p class="mt-1 text-sm text-slate-300">Each dot is a file; a line means one file imports the other. Click a file to highlight its neighbours.</p>
+                        <p class="mt-1 max-w-3xl text-sm text-slate-300">{how}</p>
                     </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-400">Files</span>
-                            <span class="ml-2 font-semibold text-white">{len(dependency_graph)}</span>
-                        </div>
-                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-400">Edges</span>
-                            <span class="ml-2 font-semibold text-white">{edge_count}</span>
-                        </div>
-                        <div class="glass rounded-xl px-4 py-2 text-sm text-slate-300">
-                            <span class="text-slate-400">Cycles</span>
-                            <span class="ml-2 font-semibold text-amber-200">{len(analysis.get("cycles", []))}</span>
-                        </div>
-                    </div>
+                    <div class="flex flex-wrap gap-2">{stats}</div>
                 </div>
             </header>
-
             <section class="canvas-bg relative min-h-0 flex-1">
                 <div id="cy" class="absolute inset-0"></div>
-                <div id="tooltip" class="glass pointer-events-none fixed z-20 hidden max-w-sm rounded-xl px-3 py-2 text-xs text-slate-200"></div>
-
-                <div class="glass absolute left-5 top-5 z-10 rounded-xl p-4">
-                    <div class="mb-3 text-sm font-semibold text-white">Controls</div>
-                    <div class="flex gap-2">
-                        <button id="zoom-in" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Zoom +</button>
-                        <button id="zoom-out" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Zoom -</button>
-                        <button id="fit" class="glass-btn rounded-xl px-3 py-2 text-sm font-medium text-slate-200">Fit</button>
+                {empty}
+                <div class="graph-toolbar">
+                    <div class="flex items-center gap-2">
+                        <input id="graph-search" type="search" placeholder="Find a file…" aria-label="Find a file" class="graph-search">
+                        <span id="graph-search-count" class="text-xs text-slate-400"></span>
                     </div>
-                    <div class="mt-4 space-y-2 text-xs text-slate-400">
-                        <div><span class="mr-2 inline-block h-2 w-2 rounded-full bg-amber-500"></span>Hotspot file</div>
-                        <div><span class="mr-2 inline-block h-2 w-5 rounded-full bg-amber-400"></span>Cycle edge</div>
-                        <div><span class="mr-2 inline-block h-2 w-2 rounded-full bg-slate-400"></span>Normal file</div>
+                    <label class="graph-toggle"><input id="toggle-problems" type="checkbox"> Only problems</label>
+                    <label class="graph-toggle"><input id="toggle-soft" type="checkbox" checked> Type-only imports</label>
+                    <div class="flex gap-1">
+                        <button id="zoom-in" class="glass-btn rounded-lg px-2.5 py-1 text-sm" aria-label="Zoom in">+</button>
+                        <button id="zoom-out" class="glass-btn rounded-lg px-2.5 py-1 text-sm" aria-label="Zoom out">−</button>
+                        <button id="fit" class="glass-btn rounded-lg px-2.5 py-1 text-sm">Fit</button>
                     </div>
                 </div>
-
-                <div class="glass absolute bottom-5 right-5 z-10 rounded-xl px-4 py-3 text-xs text-slate-400">
-                    Click a node to highlight its dependency neighborhood. Drag to pan. Scroll to zoom.
-                </div>
+                <details class="graph-legend" open>
+                    <summary class="cursor-pointer text-xs font-medium text-slate-300">Legend</summary>
+                    <div><i class="lg-line lg-drift"></i>New drift</div>
+                    <div><i class="lg-line lg-violation"></i>Breaks layering</div>
+                    <div><i class="lg-line lg-cycle"></i>Circular import</div>
+                    <div><i class="lg-line lg-soft"></i>Type-only / inside a function</div>
+                    <div><i class="lg-line"></i>Import (arrow points to the imported file)</div>
+                    <div><i class="lg-box lg-hub"></i>Hub: many files import it</div>
+                </details>
+                <aside id="graph-panel" class="graph-panel hidden" aria-live="polite">
+                    <button id="graph-close" type="button" class="graph-close" aria-label="Close">×</button>
+                    <div id="graph-panel-body"></div>
+                </aside>
             </section>
         </main>
-        <script>
-            const elements = {graph_data};
-            const cy = cytoscape({{
-                container: document.getElementById('cy'),
-                elements,
-                wheelSensitivity: 0.18,
-                minZoom: 0.15,
-                maxZoom: 2.6,
-                style: [
-                    {{
-                        selector: 'node',
-                        style: {{
-                            'background-color': 'rgba(255,255,255,0.16)',
-                            'shape': 'ellipse',
-                            'border-width': 1,
-                            'border-color': 'rgba(255,255,255,0.22)',
-                            'color': 'rgba(255,255,255,0.82)',
-                            'font-size': 11,
-                            'label': 'data(label)',
-                            'text-valign': 'bottom',
-                            'text-halign': 'center',
-                            'text-margin-y': 8,
-                            'width': 34,
-                            'height': 34,
-                            'underlay-opacity': 0,
-                            'underlay-padding': 0,
-                            'overlay-opacity': 0,
-                            'transition-property': 'opacity, border-color, border-width, background-color, line-color, target-arrow-color',
-                            'transition-duration': 180
-                        }}
-                    }},
-                    {{
-                        selector: 'node.hotspot',
-                        style: {{
-                            'background-color': 'rgba(217,119,6,0.55)',
-                            'border-color': 'rgba(251,191,36,0.70)'
-                        }}
-                    }},
-                    {{
-                        selector: 'node.external',
-                        style: {{
-                            'background-color': 'rgba(255,255,255,0.10)',
-                            'border-color': 'rgba(255,255,255,0.18)',
-                            'shape': 'round-rectangle',
-                            'width': 28,
-                            'height': 28
-                        }}
-                    }},
-                    {{
-                        selector: 'edge',
-                        style: {{
-                            'width': 2,
-                            'line-color': 'rgba(255,255,255,0.24)',
-                            'target-arrow-color': 'rgba(255,255,255,0.24)',
-                            'target-arrow-shape': 'triangle',
-                            'curve-style': 'bezier',
-                            'arrow-scale': 1,
-                            'opacity': 0.72,
-                            'transition-property': 'opacity, line-color, target-arrow-color, width',
-                            'transition-duration': 180
-                        }}
-                    }},
-                    {{
-                        selector: 'edge.cycle-edge',
-                        style: {{
-                            'line-color': 'rgba(217,119,6,0.78)',
-                            'target-arrow-color': 'rgba(217,119,6,0.78)',
-                            'width': 3,
-                            'opacity': 1
-                        }}
-                    }},
-                    {{
-                        selector: '.dimmed',
-                        style: {{
-                            'opacity': 0.38,
-                            'text-opacity': 0.32
-                        }}
-                    }},
-                    {{
-                        selector: '.secondary',
-                        style: {{
-                            'opacity': 0.66,
-                            'text-opacity': 0.58
-                        }}
-                    }},
-                    {{
-                        selector: '.primary',
-                        style: {{
-                            'opacity': 1,
-                            'text-opacity': 1,
-                            'z-index': 30,
-                            'border-width': 3,
-                            'border-color': 'rgba(255,255,255,0.78)',
-                            'background-color': 'rgba(255,255,255,0.24)',
-                            'underlay-color': 'rgba(255,255,255,0.14)',
-                            'underlay-opacity': 0.72,
-                            'underlay-padding': 7,
-                            'shadow-blur': 16,
-                            'shadow-color': 'rgba(255,255,255,0.12)',
-                            'shadow-opacity': 0.38,
-                            'shadow-offset-x': 0,
-                            'shadow-offset-y': 8
-                        }}
-                    }},
-                    {{
-                        selector: '.neighbor',
-                        style: {{
-                            'opacity': 0.86,
-                            'text-opacity': 0.82,
-                            'border-width': 2,
-                            'border-color': 'rgba(255,255,255,0.48)',
-                            'background-color': 'rgba(255,255,255,0.18)'
-                        }}
-                    }},
-                    {{
-                        selector: 'edge.active-edge',
-                        style: {{
-                            'opacity': 0.92,
-                            'line-color': 'rgba(255,255,255,0.72)',
-                            'target-arrow-color': 'rgba(255,255,255,0.72)',
-                            'width': 3
-                        }}
-                    }}
-                ],
-                layout: {{
-                    name: 'cose',
-                    animate: false,
-                    fit: true,
-                    padding: 70,
-                    nodeRepulsion: 9000,
-                    idealEdgeLength: 120,
-                    edgeElasticity: 120,
-                    gravity: 0.25
-                }}
-            }});
-
-            const tooltip = document.getElementById('tooltip');
-
-            cy.on('mouseover', 'node', (event) => {{
-                const node = event.target;
-                tooltip.textContent = node.data('fullLabel');
-                tooltip.classList.remove('hidden');
-            }});
-
-            cy.on('mousemove', 'node', (event) => {{
-                const rendered = event.renderedPosition;
-                const bounds = cy.container().getBoundingClientRect();
-                tooltip.style.left = `${{bounds.left + rendered.x + 14}}px`;
-                tooltip.style.top = `${{bounds.top + rendered.y + 14}}px`;
-            }});
-
-            cy.on('mouseout', 'node', () => {{
-                tooltip.classList.add('hidden');
-            }});
-
-            cy.on('tap', 'node', (event) => {{
-                const node = event.target;
-                const directEdges = node.connectedEdges();
-                const directNodes = directEdges.connectedNodes().difference(node);
-                const secondaryEdges = directNodes.connectedEdges().difference(directEdges);
-                const secondaryNodes = secondaryEdges.connectedNodes().difference(node).difference(directNodes);
-
-                cy.elements().removeClass('dimmed secondary neighbor primary active-edge');
-                cy.elements().addClass('dimmed');
-
-                secondaryNodes.removeClass('dimmed').addClass('secondary');
-                secondaryEdges.removeClass('dimmed').addClass('secondary');
-                directNodes.removeClass('dimmed secondary').addClass('neighbor');
-                directEdges.removeClass('dimmed secondary').addClass('active-edge');
-                node.removeClass('dimmed secondary neighbor').addClass('primary');
-            }});
-
-            cy.on('tap', (event) => {{
-                if (event.target === cy) {{
-                    cy.elements().removeClass('dimmed secondary neighbor primary active-edge');
-                }}
-            }});
-
-            document.getElementById('zoom-in').addEventListener('click', () => {{
-                cy.zoom({{ level: cy.zoom() * 1.2, renderedPosition: {{ x: cy.width() / 2, y: cy.height() / 2 }} }});
-            }});
-
-            document.getElementById('zoom-out').addEventListener('click', () => {{
-                cy.zoom({{ level: cy.zoom() / 1.2, renderedPosition: {{ x: cy.width() / 2, y: cy.height() / 2 }} }});
-            }});
-
-            document.getElementById('fit').addEventListener('click', () => {{
-                cy.fit(undefined, 70);
-            }});
-        </script>
+        <script id="graph-data" type="application/json" data-csrf="{escape(SESSION_TOKEN, quote=True)}" data-project="{escape(project_path, quote=True)}">{graph_json}</script>
+        {GRAPH_SCRIPT}
     </body>
     </html>
     """
