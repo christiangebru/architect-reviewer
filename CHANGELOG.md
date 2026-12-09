@@ -4,7 +4,9 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-09
+
+A redesigned web UI: one project page that answers first, a four-item menu, plain wording, a readable dependency graph and code snippets for findings. The stylesheet now ships with ADRE, so the UI works offline (except the graph library).
 
 ### Web UI: answer first
 - **One project page.** Opening a project (the Review tab; `/dashboard` and `/review` are now the same page) starts with a large status: "Your changes keep the architecture" or "1 change breaks your architecture". Each finding says what happened, why it matters and how to fix it, with **Open in editor**, **Show code** and **Accept with reason**. Below come a slim setup bar (next step and its button), a picture of your layers with the ones a finding touches outlined, and the whole-project numbers (health score, problems that already exist, risky files, what was analyzed) folded under **Whole-project details**.
