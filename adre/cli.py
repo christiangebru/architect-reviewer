@@ -30,6 +30,7 @@ from adre.core.pr_comment import PRCommentError, comment_context, format_pr_comm
 from adre.core.pr_review import exit_code_for, review_pull_request
 from adre.core.snapshots import compare_snapshot_data, load_snapshot_file, snapshot_from_analysis
 from adre.core.stability_intelligence import analyze_architecture_stability
+from adre.paths import posix_path
 from adre.reports.architecture import build_architecture_report
 
 
@@ -937,7 +938,7 @@ def command_init(args):
     to_add = []
     workflow_file, state = write_workflow(project_path, force=args.force)
     repo_root = git_root(project_path) or project_path
-    rel_workflow = os.path.relpath(workflow_file, repo_root)
+    rel_workflow = posix_path(os.path.relpath(workflow_file, repo_root))
     if state == "exists":
         print("\n{0} already exists; left unchanged (use --force to replace it).".format(rel_workflow))
     else:
@@ -947,7 +948,7 @@ def command_init(args):
         to_add.append(rel_workflow)
     if args.baseline:
         destination = save_architecture_baseline(architecture)
-        rel_baseline = os.path.relpath(destination, repo_root)
+        rel_baseline = posix_path(os.path.relpath(destination, repo_root))
         print("Saved {0} to pin today's architecture.".format(rel_baseline))
         to_add.append(rel_baseline)
 
@@ -1148,6 +1149,11 @@ def add_fail_on_argument(parser):
 
 
 def main(argv=None):
+    # A Windows terminal or pipe may not know characters such as "→"; print
+    # "?" for those instead of stopping with an error.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):

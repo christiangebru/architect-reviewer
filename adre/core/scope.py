@@ -1,6 +1,7 @@
 import os
 
 from adre.parsers import collect_source_files, language_for_path
+from adre.paths import posix_path
 
 
 def _is_within_root(project_root, candidate):
@@ -26,24 +27,24 @@ def resolve_selected_paths(project_root, selected_paths, indexed_files):
             missing.append(raw)
             continue
         if os.path.isdir(absolute):
-            prefix = os.path.relpath(absolute, project_root)
+            prefix = posix_path(os.path.relpath(absolute, project_root))
             if prefix == ".":
                 selected.extend(sorted(indexed))
                 continue
-            prefix = prefix.rstrip(os.sep) + os.sep
+            prefix = prefix.rstrip("/") + "/"
             matched = [path for path in indexed if path == prefix[:-1] or path.startswith(prefix)]
             if matched:
                 selected.extend(matched)
             else:
                 missing.append(raw)
         elif os.path.isfile(absolute):
-            rel_path = os.path.relpath(absolute, project_root)
+            rel_path = posix_path(os.path.relpath(absolute, project_root))
             if rel_path in indexed:
                 selected.append(rel_path)
             else:
                 missing.append(raw)
         else:
-            rel_guess = os.path.normpath(expanded)
+            rel_guess = posix_path(os.path.normpath(expanded))
             if rel_guess in indexed:
                 selected.append(rel_guess)
             else:

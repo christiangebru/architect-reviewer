@@ -8,6 +8,7 @@ import os
 import re
 
 from adre.parsers.javascript import strip_comments
+from adre.paths import posix_path
 
 
 GO_EXTENSIONS = {".go"}
@@ -134,7 +135,7 @@ def resolve_go_import(detail, from_file, record, by_dir):
         relative = import_path[len(module) + 1:]
     else:
         return []  # standard library or third-party module
-    directory = os.path.normpath(os.path.join(module_info["root"], relative)) if (module_info["root"] or relative) else ""
+    directory = posix_path(os.path.normpath(os.path.join(module_info["root"], relative))) if (module_info["root"] or relative) else ""
     if directory == ".":
         directory = ""
     return [path for path in by_dir.get(directory, []) if path != from_file]

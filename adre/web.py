@@ -253,7 +253,8 @@ def reveal_in_file_manager(file_path):
         subprocess.run(["open", "-R", absolute_path], check=True, capture_output=True, text=True)
         return "finder"
     if system == "Windows":
-        subprocess.run(["explorer", "/select,", absolute_path], check=True, capture_output=True, text=True)
+        # Explorer reports exit code 1 even when it opened the folder.
+        subprocess.run(["explorer", "/select,", absolute_path], check=False, capture_output=True)
         return "explorer"
     parent = os.path.dirname(absolute_path)
     opener = shutil.which("xdg-open")

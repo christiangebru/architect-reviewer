@@ -3,6 +3,8 @@ import json
 import os
 import re
 
+from adre.paths import posix_path
+
 
 JS_EXTENSIONS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
 RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
@@ -183,13 +185,13 @@ def _candidate_files(joined):
     for extension in RESOLVE_EXTENSIONS:
         candidates.append(joined + extension)
     for index_name in INDEX_FILES:
-        candidates.append(os.path.join(joined, index_name))
+        candidates.append(index_name if joined == "." else joined + "/" + index_name)
     return candidates
 
 
 def _first_existing(joined, file_index):
-    joined = os.path.normpath(joined)
-    if joined.startswith(".." + os.sep) or joined == "..":
+    joined = posix_path(os.path.normpath(joined))
+    if joined.startswith("../") or joined == "..":
         return None
     for candidate in _candidate_files(joined):
         if candidate in file_index:
@@ -216,7 +218,7 @@ def resolve_javascript_specifier(from_rel_path, specifier, file_index, module_re
 
     if specifier.startswith("."):
         from_dir = os.path.dirname(from_rel_path)
-        return _first_existing(os.path.join(from_dir, specifier.replace("/", os.sep)), file_index)
+        return _first_existing(os.path.join(from_dir, specifier), file_index)
 
     if not module_resolution:
         return None
@@ -232,13 +234,13 @@ def resolve_javascript_specifier(from_rel_path, specifier, file_index, module_re
     for _, _pattern, captured, targets in sorted(matches, key=lambda item: item[0]):
         for target in targets:
             substituted = target.replace("*", captured, 1)
-            hit = _first_existing(substituted.replace("/", os.sep), file_index)
+            hit = _first_existing(substituted, file_index)
             if hit:
                 return hit
 
     base_url = module_resolution.get("base_url")
     if base_url is not None:
-        return _first_existing(os.path.join(base_url, specifier.replace("/", os.sep)), file_index)
+        return _first_existing(os.path.join(base_url, specifier), file_index)
     return None
 
 
@@ -304,7 +306,7 @@ def _inside(path, root):
 
 def _to_project_rel(absolute, project_root):
     rel = os.path.relpath(absolute, project_root)
-    return "" if rel == "." else rel
+    return "" if rel == "." else posix_path(rel)
 
 
 def load_module_resolution(config_path, project_root):
