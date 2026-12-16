@@ -791,7 +791,9 @@ def liquid_glass_styles():
         .map-good { margin-bottom: 14px; font-size: 14px; color: #a7f3d0; }
         .map-problems, .map-card { min-width: 0; padding: 16px 18px; border-radius: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
         .map-problems { margin-bottom: 18px; border-color: rgba(251,146,60,0.45); }
-        .map-problems h2, .map-card h2 { font-size: 16px; font-weight: 600; color: white; overflow-wrap: anywhere; }
+        .map-problem-part + .map-problem-part { margin-top: 12px; }
+        .map-problem-part summary { cursor: pointer; font-size: 16px; font-weight: 600; color: white; }
+        .map-card h2 { font-size: 16px; font-weight: 600; color: white; overflow-wrap: anywhere; }
         .map-caption { min-height: 42px; font-size: 13px; color: rgb(203,213,225); }
         .map-canvas { position: relative; display: flex; flex-direction: column; gap: 46px; padding: 6px 0 24px; }
         .map-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -831,6 +833,53 @@ def liquid_glass_styles():
         .map-problem-text { margin-top: 4px; font-size: 13px; line-height: 1.5; color: rgb(203,213,225); }
         .map-finding { margin-top: 12px; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid rgba(251,146,60,0.45); overflow-wrap: anywhere; }
         .map-finding.is-drift { border-color: rgba(251,113,133,0.6); }
+        .map-switch { display: inline-flex; gap: 2px; margin-bottom: 16px; padding: 3px; border-radius: 11px; background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.12); }
+        .map-switch a { padding: 5px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; color: rgb(203,213,225); }
+        .map-switch a:hover { color: white; }
+        .map-switch a.is-active { color: white; background: rgba(255,255,255,0.14); }
+        /* All files at once */
+        .all-frame { border-radius: 16px; overflow: hidden; background: rgba(0,0,0,0.18); border: 1px solid rgba(255,255,255,0.10); }
+        .all-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 9px 14px; font-size: 13px; color: rgb(203,213,225); border-bottom: 1px solid rgba(255,255,255,0.10); }
+        .all-bar label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+        .all-bar label:has(:disabled) { opacity: 0.55; cursor: default; }
+        .all-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: #fb923c; }
+        .all-key i { width: 18px; border-top: 3px solid currentColor; }
+        .all-key.is-drift { color: #fb7185; } .all-key.is-cycle { color: #fbbf24; }
+        .all-key.is-file i { width: 16px; height: 11px; border: 2px solid currentColor; border-radius: 3px; }
+        .all-tools { display: flex; gap: 6px; margin-left: auto; }
+        .all-tool { min-width: 32px; padding: 3px 10px; border-radius: 8px; color: white; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); }
+        .all-tool:hover { background: rgba(255,255,255,0.16); }
+        .all-stage { position: relative; }
+        .all-svg { display: block; width: 100%; height: max(440px, calc(100vh - 330px)); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+        .all-svg.is-moving { cursor: grabbing; }
+        .all-box rect { fill: rgba(148,163,184,0.05); stroke: rgba(148,163,184,0.28); }
+        .all-box text { fill: rgb(203,213,225); font-size: 18px; font-weight: 600; }
+        .all-node rect { fill: #27303d; stroke: rgba(148,163,184,0.45); }
+        .all-node text { fill: #e2e8f0; font-size: 12px; text-anchor: middle; }
+        .all-node:focus { outline: none; }
+        .all-node:hover rect, .all-node:focus-visible rect, .all-node.is-chosen rect { stroke: #7dd3fc; stroke-width: 2.5; }
+        .all-node.is-violation rect, .all-node.is-upward rect { stroke: #fb923c; stroke-width: 2; }
+        .all-node.is-drift rect { stroke: #fb7185; stroke-width: 2; } .all-node.is-cycle rect { stroke: #fbbf24; stroke-width: 2; }
+        .all-line { fill: none; stroke: #94a3b8; stroke-width: 1.2; opacity: 0.32; }
+        .all-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
+        .all-edge.is-soft .all-line { stroke-dasharray: 5 4; }
+        .all-edge.is-bad .all-line { stroke: #fb923c; stroke-width: 2.6; opacity: 1; }
+        .all-edge.is-drift .all-line { stroke: #fb7185; } .all-edge.is-cycle .all-line { stroke: #fbbf24; }
+        .all-edge:hover .all-line, .all-edge.is-on .all-line { stroke-width: 2.6; opacity: 1; }
+        .has-focus .all-edge:not(.is-on) .all-line { opacity: 0.05; }
+        .has-focus .all-edge:not(.is-on) .all-hit { pointer-events: none; }
+        .has-focus .all-node:not(.is-on) { opacity: 0.25; }
+        .all-svg .is-hidden { display: none; }
+        .all-svg.is-filtered .all-box { opacity: 0.35; }
+        .all-panel { position: absolute; top: 12px; right: 12px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 16px;
+            border-radius: 14px; background: #1c2129; border: 1px solid rgba(255,255,255,0.16); box-shadow: 0 16px 40px rgba(0,0,0,0.45); }
+        .all-panel[hidden] { display: none; }
+        .all-panel h2 { padding-right: 24px; font-size: 16px; font-weight: 600; color: white; overflow-wrap: anywhere; }
+        .all-panel h3 { margin-top: 18px; font-size: 14px; font-weight: 600; color: white; }
+        .all-close { position: absolute; top: 8px; right: 14px; font-size: 22px; color: rgb(148,163,184); }
+        .all-close:hover { color: white; }
+        .all-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 13px; }
+        @media (max-width: 700px) { .all-panel { position: relative; top: 0; right: 0; width: auto; max-height: none; border-radius: 0; border-width: 1px 0 0; box-shadow: none; } .all-svg { height: 420px; } }
         @media (max-width: 860px) { .map-columns { grid-template-columns: minmax(0,1fr); } .map-this { order: -1; } }
         @media (max-width: 560px) { .map-box { width: 138px; padding: 10px; } .map-boxes { gap: 22px 16px; } .map-box-name { font-size: 13px; } }
     </style>
@@ -4275,6 +4324,9 @@ GRAPH_SCRIPT = r"""
   };
   const SEVERITY = ['drift', 'violation', 'upward', 'cycle'];
   const LIST_LIMIT = 30;
+  // 'map' opens a few boxes at a time; 'graph' draws every file at once.
+  let mode = 'map';
+  let zoomToFile = false;
 
   const importsOf = {};
   const usersOf = {};
@@ -4284,6 +4336,11 @@ GRAPH_SCRIPT = r"""
   });
   const problems = data.imports.filter((item) => item.status !== 'normal')
     .sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status));
+
+  // Files with a problem that is not an import between project files, such as
+  // using the database package directly.
+  const inProblems = new Set(problems.map((item) => item.source));
+  const otherFiles = Object.keys(data.files).filter((path) => data.files[path].findings.length && !inProblems.has(path));
 
   // Small DOM builder: text is always set as text, never parsed as HTML.
   function h(tag, attributes, ...children) {
@@ -4298,6 +4355,7 @@ GRAPH_SCRIPT = r"""
   }
   const count = (number, word) => number + ' ' + word + (number === 1 ? '' : 's');
   const link = (kind, ...ids) => '#' + [kind, ...ids].map(encodeURIComponent).join('&');
+  const fileHref = (path) => link(mode === 'graph' ? 'graph' : 'file', path);
   const folderOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : 'top folder';
   const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
   const chip = (item) => [
@@ -4336,7 +4394,7 @@ GRAPH_SCRIPT = r"""
   // One import as a row. `show` is the end to name: 'source', 'target' or both.
   function importRow(item, show) {
     const holder = h('div', { class: 'map-code', hidden: true });
-    const file = (path) => h('a', { href: link('file', path), class: 'map-file', title: path }, nameOf(path));
+    const file = (path) => h('a', { href: fileHref(path), class: 'map-file', title: path }, nameOf(path));
     const title = show === 'both'
       ? [file(item.source), h('span', { class: 'map-muted' }, ' uses '), file(item.target)]
       : [file(item[show])];
@@ -4379,12 +4437,18 @@ GRAPH_SCRIPT = r"""
   }
 
   function problemStrip() {
-    if (!problems.length) {
-      return h('p', { class: 'map-good' }, '✓ No import breaks the architecture.');
+    if (!problems.length && !otherFiles.length) {
+      return h('p', { class: 'map-good' }, '✓ Nothing here breaks the architecture.');
     }
+    // Long lists start closed, so the map stays in sight.
+    const part = (title, rows, make) => rows.length
+      ? h('details', { class: 'map-problem-part', open: rows.length <= 4 }, h('summary', {}, title), list(rows, make, '')) : null;
     return h('section', { class: 'map-problems' },
-      h('h2', {}, count(problems.length, 'import') + ' to look at'),
-      list(problems, (item) => importRow(item, 'both'), ''));
+      part(count(problems.length, 'import') + ' to look at', problems, (item) => importRow(item, 'both')),
+      part(count(otherFiles.length, 'file') + ' with ' + (problems.length ? 'another' : 'a') + ' problem', otherFiles, (path) =>
+        h('li', { class: 'map-row is-violation' }, h('a', { href: link('file', path), class: 'map-file' }, nameOf(path)),
+          h('span', { class: 'map-path' }, folderOf(path)),
+          h('p', { class: 'map-problem-text' }, data.files[path].findings[0].text))));
   }
 
   function fileList(paths) {
@@ -4395,7 +4459,8 @@ GRAPH_SCRIPT = r"""
       return h('li', { class: 'map-row' }, h('a', { href: link('file', path), class: 'map-file-link' },
         h('span', { class: 'map-row-name' }, h('span', { class: 'map-file' }, nameOf(path)),
           data.layered ? h('span', { class: 'map-path' }, folderOf(path)) : null),
-        bad ? h('span', { class: 'map-chip is-' + bad.status }, STATUS[bad.status]) : null,
+        bad ? h('span', { class: 'map-chip is-' + bad.status }, STATUS[bad.status])
+          : data.files[path].findings.length ? h('span', { class: 'map-chip is-violation' }, 'Problem') : null,
         h('span', { class: 'map-muted' }, 'used by ' + (usersOf[path] || []).length + ' · uses ' + (importsOf[path] || []).length)));
     }, 'No files here.');
   }
@@ -4532,7 +4597,7 @@ GRAPH_SCRIPT = r"""
     const view = data.views[id];
     const first = id === data.start;
     const body = [];
-    if (first && data.hasImports) body.push(problemStrip());
+    if (first && (data.hasImports || otherFiles.length)) body.push(problemStrip());
     if (view.boxes.length) {
       body.push(drawMap(view, id));
     } else {
@@ -4549,6 +4614,15 @@ GRAPH_SCRIPT = r"""
     return [first && view.crumbs.length === 1 ? null : crumbs(view.crumbs), ...body];
   }
 
+  function findingsOf(path) {
+    const file = data.files[path];
+    return [
+      ...file.findings.map((item) => h('p', { class: 'map-finding' + (item.kind === 'drift' ? ' is-drift' : '') },
+        h('b', {}, item.kind === 'drift' ? 'New drift: ' : 'Existing problem: '), item.text || item.type)),
+      ...(file.parseError ? [h('p', { class: 'map-finding' }, 'ADRE could not read this file fully, so imports may be missing.')] : []),
+    ];
+  }
+
   function showFile(path) {
     const file = data.files[path];
     const uses = worstFirst(importsOf[path] || [], 'target');
@@ -4563,9 +4637,7 @@ GRAPH_SCRIPT = r"""
         h('section', { class: 'map-card map-this' },
           h('h2', { class: 'map-this-name' }, nameOf(path)),
           h('p', { class: 'map-path' }, folderOf(path)),
-          file.findings.map((item) => h('p', { class: 'map-finding' + (item.kind === 'drift' ? ' is-drift' : '') },
-            h('b', {}, item.kind === 'drift' ? 'New drift: ' : 'Existing problem: '), item.text || item.type)),
-          file.parseError ? h('p', { class: 'map-finding' }, 'ADRE could not read this file fully, so imports may be missing.') : null,
+          findingsOf(path),
           h('button', { type: 'button', class: 'glass-btn source-btn map-open', onclick: () => openInEditor(path, 1) }, 'Open in editor')),
         column('Uses', 'Files this one imports', uses, 'target', 'It imports no other file in this project.')),
     ];
@@ -4585,11 +4657,245 @@ GRAPH_SCRIPT = r"""
     ];
   }
 
+  // Every file and import in one drawing. Built once, so the zoom, position
+  // and switches stay as they were when coming back to it.
+  const SVG = 'http://www.w3.org/2000/svg';
+  const NODE_WIDTH = 168;
+  const NODE_HEIGHT = 34;
+  let allFiles = null;
+  function buildGraph() {
+    const s = (tag, attributes, ...children) => {
+      const node = document.createElementNS(SVG, tag);
+      Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+      node.append(...children);
+      return node;
+    };
+    const place = data.graph.positions;
+    const shorten = (text, size) => text.length > size ? text.slice(0, size - 1) + '…' : text;
+    const shortenStart = (text, size) => text.length > size ? '…' + text.slice(text.length - size + 1) : text;
+    const edges = data.imports.map((item) => {
+      const [x1, y1] = place[item.source]; const [x2, y2] = place[item.target];
+      const dx = x2 - x1; const dy = y2 - y1; const length = Math.hypot(dx, dy) || 1;
+      // A slight bend keeps the two directions of a circular import apart.
+      const bend = Math.min(40, length * 0.12);
+      const mx = (x1 + x2) / 2 - dy / length * bend; const my = (y1 + y2) / 2 + dx / length * bend;
+      const border = (x, y) => {
+        const ex = mx - x; const ey = my - y;
+        const t = Math.min(NODE_WIDTH / 2 / (Math.abs(ex) || 1e-6), NODE_HEIGHT / 2 / (Math.abs(ey) || 1e-6), 1);
+        return (x + ex * t).toFixed(1) + ' ' + (y + ey * t).toFixed(1);
+      };
+      const path = 'M ' + border(x1, y1) + ' Q ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + border(x2, y2);
+      const bad = STATUS[item.status];
+      const hit = s('path', { d: path, class: 'all-hit' });
+      const node = s('g', { class: 'all-edge' + (bad ? ' is-bad is-' + item.status : '') + (item.soft ? ' is-soft' : '') },
+        s('path', { d: path, class: 'all-line', 'marker-end': 'url(#map-tip' + (bad ? '-' + item.status : '') + ')' }), hit,
+        s('title', {}, nameOf(item.source) + ' uses ' + nameOf(item.target) + (bad ? ': ' + bad : '')));
+      hit.addEventListener('click', () => { if (!moved) location.hash = link('graph', item.source, item.target); });
+      return { item, node };
+    });
+    const worst = {};
+    [...problems].reverse().forEach((item) => { worst[item.source] = item.status; worst[item.target] = worst[item.target] || item.status; });
+    const nodes = {};
+    Object.entries(place).forEach(([path, [x, y]]) => {
+      const flag = data.files[path].findings.some((item) => item.kind === 'drift') ? 'drift'
+        : data.files[path].findings.length ? 'violation' : worst[path];
+      const node = s('a', { href: link('graph', path), class: 'all-node' + (flag ? ' is-' + flag : ''), transform: `translate(${x} ${y})`, 'aria-label': path },
+        s('rect', { x: -NODE_WIDTH / 2, y: -NODE_HEIGHT / 2, width: NODE_WIDTH, height: NODE_HEIGHT, rx: 8 }),
+        s('text', { y: 4 }, shorten(nameOf(path), 25)), s('title', {}, path));
+      node.addEventListener('mouseenter', () => { if (!chosen) light([path]); });
+      node.addEventListener('mouseleave', () => { if (!chosen) light(null); });
+      nodes[path] = node;
+    });
+    const boxes = data.graph.boxes.map((box) => s('g', { class: 'all-box' },
+      s('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: 16 }),
+      s('text', { x: box.x + 18, y: box.y + 32 }, shortenStart(box.name, Math.floor((box.width - 36) / 10.5))),
+      s('title', {}, box.name + ': ' + count(box.count, 'file'))));
+    const stage = s('g', {}, ...boxes, ...edges.map((edge) => edge.node), ...Object.values(nodes));
+    const svg = s('svg', { class: 'all-svg', role: 'group', 'aria-label': 'Every file and import' }, stage);
+    const panel = h('aside', { class: 'all-panel', hidden: true, 'aria-live': 'polite' });
+
+    const view = { x: 0, y: 0, scale: 1 };
+    const draw = () => stage.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`);
+    const size = () => svg.getBoundingClientRect();
+    function zoom(factor, x, y) {
+      const area = size();
+      const px = x === undefined ? area.width / 2 : x - area.left; const py = y === undefined ? area.height / 2 : y - area.top;
+      const scale = Math.min(2.5, Math.max(0.05, view.scale * factor));
+      view.x = px - (px - view.x) * scale / view.scale;
+      view.y = py - (py - view.y) * scale / view.scale;
+      view.scale = scale;
+      draw();
+    }
+    function fit() {
+      const area = size();
+      const shown = Object.keys(place).filter((path) => !nodes[path].classList.contains('is-hidden')).map((path) => place[path]);
+      const rects = onlyProblems.checked
+        ? shown.map(([x, y]) => [x - NODE_WIDTH / 2, y - NODE_HEIGHT / 2, x + NODE_WIDTH / 2, y + NODE_HEIGHT / 2])
+        : data.graph.boxes.map((box) => [box.x, box.y, box.x + box.width, box.y + box.height]);
+      if (!rects.length || !area.width) return;
+      const left = Math.min(...rects.map((r) => r[0])); const top = Math.min(...rects.map((r) => r[1]));
+      const right = Math.max(...rects.map((r) => r[2])); const bottom = Math.max(...rects.map((r) => r[3]));
+      view.scale = Math.min(1.2, (area.width - 40) / (right - left), (area.height - 40) / (bottom - top));
+      view.x = (area.width - (left + right) * view.scale) / 2;
+      view.y = (area.height - (top + bottom) * view.scale) / 2;
+      draw();
+    }
+
+    // Light up some files or one import, and dim everything else.
+    let chosen = false;
+    function light(paths, only) {
+      svg.classList.toggle('has-focus', Boolean(paths));
+      const near = new Set(paths || []);
+      edges.forEach(({ item, node }) => {
+        const on = Boolean(paths) && (only ? item === only : item.source === paths[0] || item.target === paths[0]);
+        node.classList.toggle('is-on', on);
+        if (on) { near.add(item.source); near.add(item.target); }
+      });
+      Object.entries(nodes).forEach(([path, node]) => {
+        node.classList.toggle('is-on', near.has(path));
+        node.classList.toggle('is-chosen', Boolean(paths) && !only && path === paths[0]);
+      });
+    }
+
+    const onlyProblems = h('input', { type: 'checkbox', disabled: !problems.length && !otherFiles.length });
+    const typeOnly = h('input', { type: 'checkbox', checked: true });
+    function filter() {
+      const keep = new Set(Object.keys(nodes).filter((path) => data.files[path].findings.length));
+      edges.forEach(({ item, node }) => {
+        const hide = (item.soft && !typeOnly.checked) || (onlyProblems.checked && item.status === 'normal');
+        node.classList.toggle('is-hidden', hide);
+        if (!hide) { keep.add(item.source); keep.add(item.target); }
+      });
+      Object.entries(nodes).forEach(([path, node]) => node.classList.toggle('is-hidden', onlyProblems.checked && !keep.has(path)));
+      svg.classList.toggle('is-filtered', onlyProblems.checked);
+    }
+    onlyProblems.addEventListener('change', () => { filter(); fit(); });
+    typeOnly.addEventListener('change', filter);
+
+    // Scroll to zoom, drag to move. A drag must not also count as a click.
+    let moved = false;
+    svg.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const lines = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      zoom(Math.exp(-Math.max(-120, Math.min(120, lines)) * (event.ctrlKey ? 0.01 : 0.0025)), event.clientX, event.clientY);
+    }, { passive: false });
+    svg.addEventListener('dragstart', (event) => event.preventDefault());
+    svg.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      const from = { x: event.clientX - view.x, y: event.clientY - view.y };
+      const start = { x: event.clientX, y: event.clientY };
+      moved = false;
+      const move = (next) => {
+        if (!next.isPrimary) return;
+        if (!moved && Math.hypot(next.clientX - start.x, next.clientY - start.y) < 5) return;
+        moved = true;
+        svg.classList.add('is-moving');
+        view.x = next.clientX - from.x;
+        view.y = next.clientY - from.y;
+        draw();
+      };
+      const stop = () => {
+        svg.classList.remove('is-moving');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
+    });
+    svg.addEventListener('click', (event) => {
+      if (moved) event.preventDefault();
+      else if (chosen && !event.target.closest('.all-node, .all-hit')) location.hash = link('graph');
+    });
+
+    function center(path) {
+      const area = size();
+      const free = panel.hidden || getComputedStyle(panel).position !== 'absolute' ? area.width : area.width - panel.offsetWidth - 16;
+      const [x, y] = place[path];
+      const px = x * view.scale + view.x; const py = y * view.scale + view.y;
+      const visible = px > 20 && px < free - 20 && py > 15 && py < area.height - 15;
+      if (visible && !zoomToFile) return;
+      if (zoomToFile) view.scale = Math.max(view.scale, 0.9);
+      view.x = free / 2 - x * view.scale;
+      view.y = area.height / 2 - y * view.scale;
+      draw();
+    }
+    function select(source, target) {
+      const item = target && data.imports.find((entry) => entry.source === source && entry.target === target);
+      chosen = Boolean(source);
+      panel.hidden = !chosen;
+      if (!chosen) { light(null); return; }
+      const close = h('a', { href: link('graph'), class: 'all-close', 'aria-label': 'Close' }, '×');
+      if (item) {
+        const row = importRow(item, 'both');
+        panel.replaceChildren(close, h('h2', {}, 'Import'), h('ul', { class: 'map-list' }, row));
+        row.querySelector('.map-code-button').click();
+        light([source], item);
+      } else {
+        const side = (title, rows, end, empty) => [h('h3', {}, title + ' (' + rows.length + ')'), list(rows, (entry) => importRow(entry, end), empty)];
+        panel.replaceChildren(close,
+          h('h2', {}, nameOf(source)), h('p', { class: 'map-path' }, folderOf(source)),
+          ...findingsOf(source),
+          h('div', { class: 'all-actions' },
+            h('button', { type: 'button', class: 'glass-btn source-btn map-open', onclick: () => openInEditor(source, 1) }, 'Open in editor'),
+            h('a', { href: link('file', source), class: 'map-file' }, 'See it in the map')),
+          ...side('Used by', worstFirst(usersOf[source] || [], 'source'), 'source', 'No other file imports it.'),
+          ...side('Uses', worstFirst(importsOf[source] || [], 'target'), 'target', 'It imports no other file in this project.'));
+        light([source]);
+      }
+      panel.scrollTop = 0;
+      // A file hidden by the switches is shown again when it is opened.
+      if (nodes[source].classList.contains('is-hidden')) { onlyProblems.checked = false; filter(); }
+      center(source);
+    }
+
+    const tool = (label, text, action) => h('button', { type: 'button', class: 'all-tool', 'aria-label': label, title: label, onclick: action }, text);
+    const key = (name, text) => problems.some((item) => item.status === name)
+      ? h('span', { class: 'all-key is-' + name }, h('i', {}), text) : null;
+    const element = h('section', { class: 'all-frame' },
+      h('div', { class: 'all-bar' },
+        h('label', {}, onlyProblems, 'Only problems'),
+        data.imports.some((item) => item.soft) ? h('label', { title: 'Imports only for type checking, or inside a function' }, typeOnly, 'Type-only and late imports') : null,
+        Object.entries(STATUS).map(([name, text]) => key(name, text)),
+        otherFiles.length ? h('span', { class: 'all-key is-file' }, h('i', {}), 'File with a problem') : null,
+        h('span', { class: 'all-tools' }, tool('Zoom out', '−', () => zoom(0.8)), tool('Zoom in', '+', () => zoom(1.25)), tool('Show everything', 'Fit', fit))),
+      h('div', { class: 'all-stage' }, svg, panel));
+    return { element, fit, select };
+  }
+
+  function showGraph(ids) {
+    const first = !allFiles;
+    if (first) allFiles = buildGraph();
+    const known = ids.filter((path) => Object.hasOwn(data.files, path));
+    if (allFiles.element.parentNode !== page) page.replaceChildren(allFiles.element);
+    if (first) allFiles.fit();
+    allFiles.select(...known);
+    zoomToFile = false;
+  }
+
+  const switcher = document.getElementById('map-switch');
+  const how = document.getElementById('map-how');
+  const mapText = how.textContent;
+  function showSwitch(file) {
+    const option = (name, text, target) => h('a', { href: target, class: mode === name ? 'is-active' : '', 'aria-current': mode === name ? 'true' : null }, text);
+    switcher.replaceChildren(
+      option('map', 'Map', file ? link('file', file) : link('view', data.start)),
+      option('graph', 'All files', file ? link('graph', file) : link('graph')));
+    how.textContent = mode === 'graph'
+      ? 'Every file and import at once. Scroll to zoom, drag to move, and click a file or a line to see its details.' : mapText;
+  }
+
   // The address holds what is open, so the browser's Back button works.
   function render() {
     let content;
+    let parts = [''];
+    try { parts = location.hash.slice(1).split('&').map(decodeURIComponent); } catch (error) { /* a broken link opens the map */ }
+    const [kind, ...ids] = parts;
+    mode = kind === 'graph' ? 'graph' : 'map';
+    showSwitch((kind === 'graph' || kind === 'file') && Object.hasOwn(data.files, ids[0] || '') ? ids[0] : null);
+    if (mode === 'graph') { showGraph(ids); return; }
     try {
-      const [kind, ...ids] = location.hash.slice(1).split('&').map(decodeURIComponent);
       if (kind === 'file' && Object.hasOwn(data.files, ids[0])) content = showFile(ids[0]);
       else if (kind === 'between') content = showBetween(...ids);
       else content = showView(kind === 'view' && Object.hasOwn(data.views, ids[0]) ? ids[0] : data.start);
@@ -4608,7 +4914,7 @@ GRAPH_SCRIPT = r"""
     if (!query) return;
     const paths = Object.keys(data.files).filter((path) => path.toLowerCase().includes(query))
       .sort((a, b) => nameOf(b).toLowerCase().includes(query) - nameOf(a).toLowerCase().includes(query) || a.length - b.length);
-    results.replaceChildren(...(paths.length ? paths.slice(0, 8).map((path) => h('a', { href: link('file', path), class: 'map-result' },
+    results.replaceChildren(...(paths.length ? paths.slice(0, 8).map((path) => h('a', { href: fileHref(path), class: 'map-result' },
       h('span', { class: 'map-file' }, nameOf(path)), h('span', { class: 'map-path' }, folderOf(path))))
       : [h('p', { class: 'map-empty' }, 'No file matches.')]));
     if (paths.length > 8) results.append(h('p', { class: 'map-empty' }, (paths.length - 8) + ' more. Keep typing to narrow it down.'));
@@ -4619,7 +4925,7 @@ GRAPH_SCRIPT = r"""
     if (event.key === 'Escape') closeSearch();
     if (event.key === 'Enter') { const first = results.querySelector('a'); if (first && !results.hidden) first.click(); }
   });
-  results.addEventListener('click', (event) => { if (event.target.closest('a')) closeSearch(); });
+  results.addEventListener('click', (event) => { if (event.target.closest('a')) { zoomToFile = true; closeSearch(); } });
   document.addEventListener('click', (event) => { if (!event.target.closest('.map-find')) results.hidden = true; });
 
   data.hasImports = data.imports.length > 0;
@@ -4661,7 +4967,7 @@ def graph(path: str, select: str = ""):
     view = build_graph_view(analysis, comparison)
     encoded_path = quote(project_path)
     graph_json = json.dumps(
-        {key: view[key] for key in ("layered", "start", "views", "files", "imports")}, separators=(",", ":")
+        {key: view[key] for key in ("layered", "start", "views", "graph", "files", "imports")}, separators=(",", ":")
     ).replace("</", "<\\/")
 
     if view["layered"]:
@@ -4675,7 +4981,7 @@ def graph(path: str, select: str = ""):
         notes.append("ADRE has nothing to compare your code with yet, so new drift is not marked here.")
     notes_html = "".join('<p class="map-lead">{0}</p>'.format(note) for note in notes)
     if view["file_count"]:
-        body = '<div id="map-page"></div>'
+        body = '<nav id="map-switch" class="map-switch" aria-label="How to show it"></nav><div id="map-page"></div>'
     else:
         body = '<p class="map-card">No Python, JavaScript/TypeScript, Java, Kotlin or Go files were found in this project.</p>'
 
@@ -4696,7 +5002,7 @@ def graph(path: str, select: str = ""):
             <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
                 <div>
                     <h1 class="text-2xl font-semibold tracking-tight text-white">How your code connects</h1>
-                    <p class="mt-1 max-w-3xl text-sm text-slate-300">{how}</p>
+                    <p id="map-how" class="mt-1 max-w-3xl text-sm text-slate-300">{how}</p>
                     {notes_html}
                 </div>
                 <div class="map-find">

@@ -120,6 +120,40 @@ class GraphViewTests(unittest.TestCase):
         row = {box_id: box["row"] for box_id, box in boxes(view, view["start"]).items()}
         self.assertEqual((row["a"], row["b"], row["c"]), (0, 1, 2))
 
+    def assert_layout(self, view):
+        """Every file sits inside its own box, and no boxes or files overlap."""
+        layout = view["graph"]
+        self.assertEqual(set(layout["positions"]), set(view["files"]))
+        self.assertEqual(sum(box["count"] for box in layout["boxes"]), view["file_count"])
+        self.assertEqual(len({tuple(spot) for spot in layout["positions"].values()}), view["file_count"])
+        inside = {box["name"]: 0 for box in layout["boxes"]}
+        for x, y in layout["positions"].values():
+            hits = [box["name"] for box in layout["boxes"]
+                    if box["x"] < x < box["x"] + box["width"] and box["y"] < y < box["y"] + box["height"]]
+            self.assertEqual(len(hits), 1)
+            inside[hits[0]] += 1
+        self.assertEqual(inside, {box["name"]: box["count"] for box in layout["boxes"]})
+        for number, one in enumerate(layout["boxes"]):
+            for two in layout["boxes"][number + 1:]:
+                self.assertTrue(
+                    one["x"] + one["width"] <= two["x"] or two["x"] + two["width"] <= one["x"]
+                    or one["y"] + one["height"] <= two["y"] or two["y"] + two["height"] <= one["y"])
+
+    def test_all_files_graph_stacks_layers(self):
+        view = build_graph_view(analyze_project_architecture(self.root))
+        self.assert_layout(view)
+        boxes_in_order = view["graph"]["boxes"]
+        self.assertEqual([box["name"] for box in boxes_in_order][:3], ["controllers", "services", "repositories"])
+        self.assertEqual([box["y"] for box in boxes_in_order], sorted({box["y"] for box in boxes_in_order}))
+
+    def test_all_files_graph_groups_folders(self):
+        files = {"pkg{0}/m{1}.py".format(a, b): "" for a in range(7) for b in range(1 + a * 3)}
+        files["top.py"] = ""
+        view = self.build(files)
+        self.assertFalse(view["layered"])
+        self.assert_layout(view)
+        self.assertIn("Top folder", [box["name"] for box in view["graph"]["boxes"]])
+
     def test_empty_project(self):
         view = self.build({"readme.txt": "hi"})
         self.assertEqual((view["file_count"], view["import_count"]), (0, 0))
@@ -165,6 +199,8 @@ class GraphPageTests(WebTestCase):
         self.assertIn("Your layers, top to bottom", body)
         self.assertIn('id="graph-data"', body)
         self.assertIn('"status":"drift"', body)
+        self.assertIn('id="map-switch"', body)
+        self.assertIn('"positions":', body)
 
         status, _, body = self.request(self.web.app, "GET", "/api/snippet?path={0}&file=controllers/admin_controller.py&line=1&note=hi".format(self.root))
         self.assertEqual(status, 200)

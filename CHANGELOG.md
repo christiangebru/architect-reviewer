@@ -8,8 +8,9 @@ The package version (`adre --version`) is separate from the analyzer version sho
 
 ### A simpler dependency map
 - **Explore → Map** replaces the graph. It starts with a few boxes (your layers, or your main folders) instead of every file at once. Click a box to look inside, down to a single file with what uses it on the left and what it uses on the right. The path at the top and the browser's Back button take you back.
-- Only the main arrows are drawn; pointing at a box shows all of its arrows, with the number of imports, and says in words what it uses and what uses it.
-- Imports to look at (new drift, broken layering, circular imports) are listed above the map, with their code one click away.
+- **All files**, next to Map, draws every file and import at once, like the earlier graph: one box per layer or folder. Scroll to zoom, drag to move, point at a file to light up its connections, and click a file or line for details. **Only problems** hides the rest.
+- Only the main arrows are drawn on the map; pointing at a box shows all of its arrows, with the number of imports, and says in words what it uses and what uses it.
+- Imports to look at (new drift, broken layering, circular imports) and files with other problems are listed above the map.
 - The map no longer loads a graph library from the internet, so the whole web UI works offline.
 
 ## [0.5.0] - 2026-12-09

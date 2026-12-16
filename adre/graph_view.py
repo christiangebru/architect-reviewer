@@ -12,13 +12,24 @@ Arrows between boxes add up the imports between their files, and only
 imports ADRE resolved to project files count (no external packages). Each
 import says whether it is new drift, breaks the established layering, is
 part of a cycle, or is only used for type checking / inside a function.
+
+The page can also draw every file and import at once. `graph` holds the fixed
+positions for that: one box per layer or folder, with its files in a grid.
 """
+import math
+
 
 # A view expands its biggest folder until it has MIN_BOXES, if the result
 # still fits in MAX_BOXES.
 MIN_BOXES = 5
 MAX_BOXES = 9
 OTHER_FILES = "Other files"
+# The all-files graph: the space one file takes, and the space around boxes.
+CELL_WIDTH = 190
+CELL_HEIGHT = 58
+BOX_PADDING = 18
+BOX_TITLE = 34
+BOX_GAP = 70
 # Most important first: an arrow shows the worst status among its imports.
 STATUS_ORDER = ("drift", "violation", "upward", "cycle", "normal")
 
@@ -283,6 +294,43 @@ def _layer_views(files, imports, chain, layer_of):
     return "", views, home
 
 
+def _graph_layout(groups, stacked):
+    """Positions for every file. `groups` is an ordered list of (name, files).
+
+    Layers are stacked top to bottom. Folders fill rows from left to right,
+    and the row width follows the total size so the drawing stays landscape.
+    """
+    sizes = []
+    for _, members in groups:
+        columns = min(len(members), max(6, math.ceil(math.sqrt(len(members) * 4)))) if stacked \
+            else math.ceil(math.sqrt(len(members)))
+        rows = math.ceil(len(members) / columns)
+        sizes.append((
+            columns,
+            columns * CELL_WIDTH + 2 * BOX_PADDING,
+            rows * CELL_HEIGHT + 2 * BOX_PADDING + BOX_TITLE,
+        ))
+    widest = max((width for _, width, _ in sizes), default=0)
+    area = sum((width + BOX_GAP) * (height + BOX_GAP) for _, width, height in sizes)
+    row_width = max(widest, math.sqrt(area * 3))
+
+    boxes, positions = [], {}
+    x = y = row_height = 0
+    for (name, members), (columns, width, height) in zip(groups, sizes):
+        if x and (stacked or x + width > row_width):
+            x, y, row_height = 0, y + row_height + BOX_GAP, 0
+        left = (widest - width) / 2 if stacked else x
+        boxes.append({"name": name, "count": len(members), "x": left, "y": y, "width": width, "height": height})
+        for number, path in enumerate(members):
+            positions[path] = [
+                left + BOX_PADDING + (number % columns + 0.5) * CELL_WIDTH,
+                y + BOX_PADDING + BOX_TITLE + (number // columns + 0.5) * CELL_HEIGHT,
+            ]
+        x += width + BOX_GAP
+        row_height = max(row_height, height)
+    return {"boxes": boxes, "positions": positions}
+
+
 def build_graph_view(analysis, comparison=None):
     dependency_graph = analysis.get("dependency_graph") or {}
     resolved_graph = analysis.get("resolved_graph") or {}
@@ -348,11 +396,18 @@ def build_graph_view(analysis, comparison=None):
     else:
         start, views, home = _folder_views(files, imports)
 
+    grouped = {}
+    for path in files:
+        name = layer_of(path) if layered else (path.rpartition("/")[0] or "Top folder")
+        grouped.setdefault(name, []).append(path)
+    order = [name for name in chain + [OTHER_FILES] if name in grouped] if layered else sorted(grouped)
+
     return {
         "layered": layered,
         "chain": chain,
         "start": start,
         "views": views,
+        "graph": _graph_layout([(name, grouped[name]) for name in order], layered),
         "files": {
             path: {
                 "home": home[path],
