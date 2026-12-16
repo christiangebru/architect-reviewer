@@ -1,27 +1,26 @@
-"""Data for the web UI's dependency graph.
+"""Data for the web UI's dependency map.
 
-Turns an analysis (and optionally a review comparison) into Cytoscape
-elements with a deterministic layout:
+A project's imports are too many to read as one drawing, so the map is a
+set of small views that are opened one at a time:
 
-- Layered projects (an established chain such as controllers -> services ->
-  repositories) get one row per layer, top to bottom, so an import that
-  points *up* is visibly wrong. Files outside the chain go in a last row.
-- Other projects are grouped by folder, boxes flowing left to right.
+- The first view shows a handful of boxes: the layers of a layered project
+  (controllers -> services -> repositories), or the main folders.
+- Opening a folder shows the boxes inside it; a folder without subfolders
+  lists its files. Opening a file shows what uses it and what it uses.
 
-Edges are only imports ADRE resolved to project files (no external
-packages). Each edge says how it was found and whether it is new drift,
-breaks the established layering, is part of a cycle, or is only used for
-type checking / inside a function.
+Arrows between boxes add up the imports between their files, and only
+imports ADRE resolved to project files count (no external packages). Each
+import says whether it is new drift, breaks the established layering, is
+part of a cycle, or is only used for type checking / inside a function.
 """
-import math
-import os
 
-CELL_WIDTH = 190
-CELL_HEIGHT = 86
-GROUP_GAP_X = 90
-GROUP_GAP_Y = 120
-MAX_COLUMNS = 7
-ROW_WIDTH = 1900
+# A view expands its biggest folder until it has MIN_BOXES, if the result
+# still fits in MAX_BOXES.
+MIN_BOXES = 5
+MAX_BOXES = 9
+OTHER_FILES = "Other files"
+# Most important first: an arrow shows the worst status among its imports.
+STATUS_ORDER = ("drift", "violation", "upward", "cycle", "normal")
 
 
 def _layer_chain(analysis):
@@ -83,38 +82,13 @@ def _strongly_connected(graph):
     return components
 
 
-def short_labels(paths):
-    """File name, or as many parent folders as needed to tell files apart."""
-    labels = {}
-    parts = {path: path.split("/") for path in paths}
-    depth = {path: 1 for path in paths}
-    while True:
-        seen = {}
-        for path in paths:
-            label = "/".join(parts[path][-depth[path]:])
-            seen.setdefault(label, []).append(path)
-            labels[path] = label
-        clashes = [group for group in seen.values() if len(group) > 1]
-        if not clashes:
-            return labels
-        grew = False
-        for group in clashes:
-            for path in group:
-                if depth[path] < len(parts[path]):
-                    depth[path] += 1
-                    grew = True
-        if not grew:
-            return labels
-
-
 def _edge_kind(details, target):
     """'runtime', or 'soft' when every import of target is type-only or
     deferred (inside a function), plus the import lines."""
     matching = [item for item in details if target in (item.get("resolved") or [])]
     lines = sorted({item.get("line") for item in matching if item.get("line")})
-    raw = next((item.get("raw") for item in matching if item.get("raw")), "")
     soft = bool(matching) and all(item.get("type_only") or item.get("deferred") for item in matching)
-    return ("soft" if soft else "runtime"), lines, raw
+    return ("soft" if soft else "runtime"), lines
 
 
 def _finding_pairs(items):
@@ -126,6 +100,189 @@ def _finding_pairs(items):
     return pairs
 
 
+class _Folders:
+    """The folder tree, with chains such as src/main/java joined together."""
+
+    def __init__(self, files):
+        self.subfolders = {"": set()}
+        self.direct = {}
+        self.totals = {}
+        for path in files:
+            parts = path.split("/")[:-1]
+            self.direct.setdefault("/".join(parts), []).append(path)
+            for depth in range(len(parts) + 1):
+                folder = "/".join(parts[:depth])
+                self.totals[folder] = self.totals.get(folder, 0) + 1
+                self.subfolders.setdefault(folder, set())
+                if depth < len(parts):
+                    self.subfolders[folder].add("/".join(parts[:depth + 1]))
+
+    def join(self, folder):
+        while len(self.subfolders.get(folder, ())) == 1 and not self.direct.get(folder):
+            folder = next(iter(self.subfolders[folder]))
+        return folder
+
+    def children(self, folder):
+        """View ids directly inside a folder; its own files are one box."""
+        found = [self.join(child) for child in sorted(self.subfolders.get(folder, ()))]
+        if found and self.direct.get(folder):
+            found.append("files:" + folder)
+        return found
+
+    def count(self, view_id):
+        if view_id.startswith("files:"):
+            return len(self.direct.get(view_id[len("files:"):], ()))
+        return self.totals.get(view_id, 0)
+
+    def home(self, path):
+        """The view that lists this file."""
+        folder = path.rpartition("/")[0]
+        return "files:" + folder if self.subfolders.get(folder) else folder
+
+    def boxes(self, folder):
+        boxes = self.children(folder)
+        while 0 < len(boxes) < MIN_BOXES:
+            for box in sorted(boxes, key=lambda item: (-self.count(item), item)):
+                inside = [] if box.startswith("files:") else self.children(box)
+                if inside and len(boxes) - 1 + len(inside) <= MAX_BOXES:
+                    position = boxes.index(box)
+                    boxes[position:position + 1] = inside
+                    break
+            else:
+                break
+        return boxes
+
+
+def _rows(boxes, weights):
+    """A row number per box so that arrows mostly point down: a box sits
+    below everything that uses it. Where two boxes use each other, the
+    busier direction decides. Boxes without arrows share the last row."""
+    graph = {box: set() for box in boxes}
+    for (source, target), weight in weights.items():
+        back = weights.get((target, source), 0)
+        if weight > back or (weight == back and source < target):
+            graph[source].add(target)
+    group_of = {box: (box,) for box in boxes}
+    for component in _strongly_connected(graph):
+        for box in component:
+            group_of[box] = tuple(component)
+    users = {group: set() for group in group_of.values()}
+    for source, targets in graph.items():
+        for target in targets:
+            if group_of[source] != group_of[target]:
+                users[group_of[target]].add(group_of[source])
+    level = {}
+    waiting = sorted(users)
+    while waiting:
+        ready = [group for group in waiting if all(user in level for user in users[group])]
+        for group in ready:
+            level[group] = 1 + max((level[user] for user in users[group]), default=-1)
+        waiting = [group for group in waiting if group not in level]
+    connected = {box for pair in weights for box in pair}
+    last = 1 + max((level[group_of[box]] for box in connected), default=-1)
+    return {box: level[group_of[box]] if box in connected else last for box in boxes}
+
+
+def _arrows(box_of, imports, numbers):
+    """Imports between different boxes, added up per direction."""
+    found = {}
+    for number in numbers:
+        item = imports[number]
+        pair = (box_of(item["source"]), box_of(item["target"]))
+        if pair[0] and pair[1] and pair[0] != pair[1]:
+            found.setdefault(pair, []).append(number)
+    return [
+        {
+            "from": pair[0],
+            "to": pair[1],
+            "imports": members,
+            "status": min((imports[number]["status"] for number in members), key=STATUS_ORDER.index),
+        }
+        for pair, members in sorted(found.items())
+    ]
+
+
+def _folder_views(files, imports):
+    folders = _Folders(files)
+    start = folders.join("")
+    home = {path: folders.home(path) for path in files}
+    touching = {}
+    for number, item in enumerate(imports):
+        parts = item["source"].split("/")[:-1]
+        for depth in range(len(parts) + 1):
+            touching.setdefault("/".join(parts[:depth]), []).append(number)
+
+    views = {}
+
+    def add(folder, crumbs):
+        if folder in views:
+            return
+        crumbs = crumbs + [folder]
+        boxes = folders.boxes(folder)
+        view = {"label": folder or "Whole project", "crumbs": crumbs, "boxes": [], "arrows": [], "files": []}
+        views[folder] = view
+        if not boxes:
+            view["files"] = sorted(folders.direct.get(folder, ()))
+            return
+        shown = set(boxes)
+
+        def box_of(path):
+            own = "files:" + path.rpartition("/")[0]
+            if own in shown:
+                return own
+            parts = path.split("/")[:-1]
+            for depth in range(len(parts), 0, -1):
+                name = "/".join(parts[:depth])
+                if name in shown:
+                    return name
+            return None
+
+        view["arrows"] = _arrows(box_of, imports, touching.get(folder, ()))
+        rows = _rows(boxes, {(arrow["from"], arrow["to"]): len(arrow["imports"]) for arrow in view["arrows"]})
+        prefix = folder + "/" if folder else ""
+        for box in boxes:
+            own = box.startswith("files:")
+            name = box[len("files:"):] if own else box
+            short = name[len(prefix):] if name.startswith(prefix) else ""
+            view["boxes"].append({
+                "id": box,
+                "label": short or (name.rpartition("/")[2] if name else "Top folder"),
+                "own": own,
+                "count": folders.count(box),
+                "row": rows[box],
+            })
+        for child in folders.children(folder):
+            if child.startswith("files:"):
+                views[child] = {
+                    "label": folder or "Top folder", "own": True, "crumbs": crumbs + [child],
+                    "boxes": [], "arrows": [], "files": sorted(folders.direct[folder]),
+                }
+            else:
+                add(child, crumbs)
+
+    add(start, [])
+    return start, views, home
+
+
+def _layer_views(files, imports, chain, layer_of):
+    home = {path: "layer:" + layer_of(path) for path in files}
+    present = set(home.values())
+    boxes = [box for box in ["layer:" + name for name in chain + [OTHER_FILES]] if box in present]
+    views = {"": {
+        "label": "Whole project",
+        "crumbs": [""],
+        "boxes": [],
+        "arrows": _arrows(home.get, imports, range(len(imports))),
+        "files": [],
+    }}
+    for row, box in enumerate(boxes):
+        name = box[len("layer:"):]
+        members = [path for path in files if home[path] == box]
+        views[""]["boxes"].append({"id": box, "label": name, "own": False, "count": len(members), "row": row})
+        views[box] = {"label": name, "crumbs": ["", box], "boxes": [], "arrows": [], "files": members}
+    return "", views, home
+
+
 def build_graph_view(analysis, comparison=None):
     dependency_graph = analysis.get("dependency_graph") or {}
     resolved_graph = analysis.get("resolved_graph") or {}
@@ -133,175 +290,80 @@ def build_graph_view(analysis, comparison=None):
     file_set = set(files)
     chain = _layer_chain(analysis)
     layered = len(chain) >= 2
-    hotspots = {item.get("file") for item in analysis.get("hotspot_files") or []}
-
-    drift_items = list((comparison or {}).get("drift") or [])
-    drift_pairs = _finding_pairs(drift_items)
-    existing_pairs = _finding_pairs(analysis.get("issues"))
-    findings_by_file = {}
-    for item in drift_items:
-        findings_by_file.setdefault(item.get("file"), []).append(("drift", item))
-    for item in analysis.get("issues") or []:
-        findings_by_file.setdefault(item.get("file"), []).append(("existing", item))
-
-    graph = {source: [t for t in resolved_graph.get(source) or [] if t in file_set] for source in files}
-    cycle_groups = _strongly_connected(graph)
-    in_cycle = {}
-    for number, group in enumerate(cycle_groups, start=1):
-        for member in group:
-            in_cycle[member] = number
-
-    # Grouping: layer rows, or folders.
-    def group_of(path):
-        if layered:
-            layer = (dependency_graph.get(path) or {}).get("layer")
-            return layer if layer in chain else "Other files"
-        return os.path.dirname(path) or "(top folder)"
-
-    groups = {}
-    for path in files:
-        groups.setdefault(group_of(path), []).append(path)
-    if layered:
-        order = [name for name in chain if name in groups] + (["Other files"] if "Other files" in groups else [])
-    else:
-        order = sorted(groups)
     rank = {name: position for position, name in enumerate(chain)}
 
-    inbound = {path: 0 for path in files}
-    for source in files:
-        for target in graph[source]:
-            inbound[target] += 1
-    labels = short_labels(files)
+    def layer_of(path):
+        layer = (dependency_graph.get(path) or {}).get("layer")
+        return layer if layer in rank else OTHER_FILES
 
-    # Deterministic positions: each group is a grid box.
-    positions = {}
-    boxes = []
-    cursor_x = cursor_y = 0
-    row_height = 0
-    for name in order:
-        members = sorted(groups[name])
-        columns = min(len(members), MAX_COLUMNS) or 1
-        rows = math.ceil(len(members) / columns)
-        width = columns * CELL_WIDTH
-        height = rows * CELL_HEIGHT
-        if layered:
-            origin_x = -width / 2
-            origin_y = cursor_y
-            cursor_y += height + GROUP_GAP_Y
-        else:
-            if cursor_x and cursor_x + width > ROW_WIDTH:
-                cursor_x = 0
-                cursor_y += row_height + GROUP_GAP_Y
-                row_height = 0
-            origin_x, origin_y = cursor_x, cursor_y
-            cursor_x += width + GROUP_GAP_X
-            row_height = max(row_height, height)
-        for position, path in enumerate(members):
-            column, row = position % columns, position // columns
-            positions[path] = {"x": origin_x + column * CELL_WIDTH + CELL_WIDTH / 2, "y": origin_y + row * CELL_HEIGHT + CELL_HEIGHT / 2}
-        boxes.append({"name": name, "count": len(members)})
+    drift_items = list((comparison or {}).get("drift") or [])
+    existing_items = list(analysis.get("issues") or [])
+    drift_pairs = _finding_pairs(drift_items)
+    existing_pairs = _finding_pairs(existing_items)
+    findings = {}
+    for kind, items in (("drift", drift_items), ("existing", existing_items)):
+        for item in items:
+            if kind == "existing" and _finding_pairs([item]).keys() & drift_pairs.keys():
+                continue  # the same problem, already listed as new drift
+            findings.setdefault(item.get("file"), []).append({
+                "kind": kind,
+                "type": item.get("issue_type") or "",
+                "text": item.get("problem") or item.get("reason") or "",
+            })
 
-    elements = []
-    for position, name in enumerate(order):
-        elements.append({
-            "data": {
-                "id": "group::" + name,
-                "label": "{0}{1} · {2} file{3}".format(
-                    "{0}. ".format(position + 1) if layered and name != "Other files" else "",
-                    name, len(groups[name]), "" if len(groups[name]) == 1 else "s",
-                ),
-                "group": True,
-            },
-            "classes": "group" + (" layer-group" if layered else " folder-group"),
-            "selectable": False,
-        })
-    for path in files:
-        info = dependency_graph.get(path) or {}
-        problems = findings_by_file.get(path, [])
-        classes = []
-        if path in hotspots:
-            classes.append("hotspot")
-        if any(kind == "drift" for kind, _ in problems):
-            classes.append("has-drift")
-        elif problems:
-            classes.append("has-issue")
-        if path in in_cycle:
-            classes.append("in-cycle")
-        if info.get("parse_error"):
-            classes.append("parse-error")
-        elements.append({
-            "data": {
-                "id": path,
-                "parent": "group::" + group_of(path),
-                "label": labels[path],
-                "path": path,
-                "layer": group_of(path),
-                "role": info.get("role") or "",
-                "language": info.get("language") or "",
-                "imports": len(graph[path]),
-                "importedBy": inbound[path],
-                "cycle": in_cycle.get(path, 0),
-                "parseError": info.get("parse_error") or "",
-                "findings": [
-                    {"kind": kind, "type": item.get("issue_type") or "", "imported": item.get("imported") or "",
-                     "line": item.get("line") or 0, "text": item.get("problem") or item.get("reason") or ""}
-                    for kind, item in problems[:8]
-                ],
-            },
-            "position": positions[path],
-            "classes": " ".join(classes),
-        })
+    graph = {source: sorted({t for t in resolved_graph.get(source) or [] if t in file_set}) for source in files}
+    cycle_groups = _strongly_connected(graph)
+    in_cycle = {member: number for number, group in enumerate(cycle_groups, start=1) for member in group}
 
-    counts = {"drift": 0, "violation": 0, "cycle": 0, "upward": 0, "soft": 0, "normal": 0}
-    edge_number = 0
+    imports = []
+    counts = {status: 0 for status in STATUS_ORDER}
     for source in files:
         details = (dependency_graph.get(source) or {}).get("import_details") or []
-        for target in sorted(graph[source]):
-            edge_number += 1
-            kind, lines, raw = _edge_kind(details, target)
-            classes = []
-            status = "normal"
-            if (source, target) in drift_pairs:
+        for target in graph[source]:
+            kind, lines = _edge_kind(details, target)
+            pair = (source, target)
+            if pair in drift_pairs:
                 status = "drift"
-            elif (source, target) in existing_pairs:
+            elif pair in existing_pairs:
                 status = "violation"
             elif in_cycle.get(source) and in_cycle.get(source) == in_cycle.get(target):
                 status = "cycle"
-            upward = False
-            if layered:
-                source_layer, target_layer = group_of(source), group_of(target)
-                if source_layer in rank and target_layer in rank and rank[target_layer] < rank[source_layer]:
-                    upward = True
-            if status == "normal" and upward:
+            elif layered and rank.get(layer_of(target), len(rank)) < rank.get(layer_of(source), -1):
                 status = "upward"
-            classes.append(status)
-            if kind == "soft":
-                classes.append("soft")
-                counts["soft"] += 1
+            else:
+                status = "normal"
             counts[status] += 1
-            finding = drift_pairs.get((source, target)) or existing_pairs.get((source, target)) or {}
-            elements.append({
-                "data": {
-                    "id": "edge-{0}".format(edge_number),
-                    "source": source,
-                    "target": target,
-                    "status": status,
-                    "kind": kind,
-                    "lines": lines,
-                    "raw": raw,
-                    "issueType": finding.get("issue_type") or "",
-                    "problem": finding.get("problem") or finding.get("reason") or "",
-                },
-                "classes": " ".join(classes),
+            finding = drift_pairs.get(pair) or existing_pairs.get(pair) or {}
+            imports.append({
+                "source": source,
+                "target": target,
+                "status": status,
+                "soft": kind == "soft",
+                "line": lines[0] if lines else 1,
+                "problem": finding.get("problem") or finding.get("reason") or "",
             })
 
+    if layered:
+        start, views, home = _layer_views(files, imports, chain, layer_of)
+    else:
+        start, views, home = _folder_views(files, imports)
+
     return {
-        "elements": elements,
         "layered": layered,
         "chain": chain,
-        "groups": boxes,
+        "start": start,
+        "views": views,
+        "files": {
+            path: {
+                "home": home[path],
+                "findings": findings.get(path, [])[:8],
+                "parseError": str((dependency_graph.get(path) or {}).get("parse_error") or ""),
+            }
+            for path in files
+        },
+        "imports": imports,
         "file_count": len(files),
-        "edge_count": edge_number,
+        "import_count": len(imports),
         "cycle_groups": cycle_groups,
         "counts": counts,
         "has_review": comparison is not None,

@@ -571,7 +571,7 @@ class ProjectPageTests(WebTestCase):
         nav = re.search(r'<div class="nav-links">(.*?)</div>', body, re.S).group(1)
         self.assertEqual(re.findall(r'>([A-Za-z]+)</a>', nav), ["Projects", "Review", "Rules", "Explore"])
         self.assertIn('class="nav-link is-active" aria-current="page">Review<', body)
-        for page, tab in (("/explore", "Overview"), ("/graph", "Graph"), ("/decisions", "Decisions"),
+        for page, tab in (("/explore", "Overview"), ("/graph", "Map"), ("/decisions", "Decisions"),
                           ("/evolution", "History"), ("/stability", "Stability")):
             status, _, body = self.get("{0}?path={1}".format(page, self.root))
             self.assertEqual(status, 200, page)

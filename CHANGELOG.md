@@ -4,6 +4,14 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
+## [Unreleased]
+
+### A simpler dependency map
+- **Explore → Map** replaces the graph. It starts with a few boxes (your layers, or your main folders) instead of every file at once. Click a box to look inside, down to a single file with what uses it on the left and what it uses on the right. The path at the top and the browser's Back button take you back.
+- Only the main arrows are drawn; pointing at a box shows all of its arrows, with the number of imports, and says in words what it uses and what uses it.
+- Imports to look at (new drift, broken layering, circular imports) are listed above the map, with their code one click away.
+- The map no longer loads a graph library from the internet, so the whole web UI works offline.
+
 ## [0.5.0] - 2026-12-09
 
 A redesigned web UI: one project page that answers first, a four-item menu, plain wording, a readable dependency graph and code snippets for findings. The stylesheet now ships with ADRE, so the UI works offline (except the graph library).

@@ -6,7 +6,7 @@ import unittest
 
 from adre.analyzers.architecture import analyze_project_architecture
 from adre.core.review import review_working_tree
-from adre.graph_view import build_graph_view, short_labels
+from adre.graph_view import build_graph_view
 from adre.snippets import changed_lines, highlight_line, language_for
 from tests.test_baseline import CLEAN_LAYERED, write_tree
 from tests.test_pr_review import commit_all, init_repo
@@ -15,12 +15,12 @@ from tests.test_web import WebTestCase
 SKIP = {"controllers/admin_controller.py": "from repositories.user_repository import UserRepository\n"}
 
 
-def edges(view):
-    return {(e["data"]["source"], e["data"]["target"]): e for e in view["elements"] if "source" in e["data"]}
+def imports(view):
+    return {(item["source"], item["target"]): item for item in view["imports"]}
 
 
-def nodes(view):
-    return {e["data"]["id"]: e for e in view["elements"] if "source" not in e["data"] and not e["data"].get("group")}
+def boxes(view, view_id):
+    return {box["id"]: box for box in view["views"][view_id]["boxes"]}
 
 
 class GraphViewTests(unittest.TestCase):
@@ -29,28 +29,36 @@ class GraphViewTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         write_tree(self.root, CLEAN_LAYERED)
 
-    def test_layers_are_rows_top_to_bottom(self):
+    def build(self, files):
+        root = tempfile.mkdtemp(prefix="adre-graph-flat-")
+        self.addCleanup(shutil.rmtree, root, True)
+        write_tree(root, files)
+        return build_graph_view(analyze_project_architecture(root))
+
+    def test_layers_are_boxes_top_to_bottom(self):
         view = build_graph_view(analyze_project_architecture(self.root))
         self.assertTrue(view["layered"])
         self.assertEqual(view["chain"], ["controllers", "services", "repositories"])
-        found = nodes(view)
-        y = {path: found[path]["position"]["y"] for path in found}
-        self.assertLess(y["controllers/user_controller.py"], y["services/user_service.py"])
-        self.assertLess(y["services/user_service.py"], y["repositories/user_repository.py"])
-        # Every edge is an import between project files; counts add up.
-        self.assertEqual(view["edge_count"], len(edges(view)))
-        self.assertEqual(sum(view["counts"][k] for k in ("drift", "violation", "cycle", "upward", "normal")), view["edge_count"])
+        row = {box_id: box["row"] for box_id, box in boxes(view, view["start"]).items()}
+        self.assertLess(row["layer:controllers"], row["layer:services"])
+        self.assertLess(row["layer:services"], row["layer:repositories"])
+        self.assertIn("controllers/user_controller.py", view["views"]["layer:controllers"]["files"])
+        self.assertEqual(sum(view["counts"].values()), view["import_count"])
 
-    def test_new_drift_is_marked_on_the_edge_and_the_file(self):
+    def test_new_drift_is_marked_on_the_import_the_arrow_and_the_file(self):
         init_repo(self.root)
         commit_all(self.root, "initial")
         write_tree(self.root, SKIP)
         review = review_working_tree(self.root)
         view = build_graph_view(review["analysis"], review["comparison"])
-        edge = edges(view)[("controllers/admin_controller.py", "repositories/user_repository.py")]
-        self.assertEqual(edge["data"]["status"], "drift")
-        self.assertEqual(edge["data"]["lines"], [1])
-        self.assertIn("has-drift", nodes(view)["controllers/admin_controller.py"]["classes"])
+        item = imports(view)[("controllers/admin_controller.py", "repositories/user_repository.py")]
+        self.assertEqual((item["status"], item["line"]), ("drift", 1))
+        self.assertTrue(item["problem"])
+        arrows = {(a["from"], a["to"]): a for a in view["views"][view["start"]]["arrows"]}
+        self.assertEqual(arrows[("layer:controllers", "layer:repositories")]["status"], "drift")
+        self.assertEqual(arrows[("layer:controllers", "layer:services")]["status"], "normal")
+        self.assertEqual(view["files"]["controllers/admin_controller.py"]["findings"][0]["kind"], "drift")
+        self.assertEqual(len(view["files"]["controllers/admin_controller.py"]["findings"]), 1)
         self.assertEqual(view["counts"]["drift"], 1)
 
     def test_cycles_and_upward_imports(self):
@@ -58,11 +66,10 @@ class GraphViewTests(unittest.TestCase):
             "services/user_service.py": "from repositories.user_repository import UserRepository\nfrom controllers.user_controller import x\n",
         })
         view = build_graph_view(analyze_project_architecture(self.root))
-        found = edges(view)
-        upward = found[("services/user_service.py", "controllers/user_controller.py")]["data"]["status"]
-        self.assertIn(upward, {"cycle", "violation", "upward"})
+        found = imports(view)
         self.assertEqual(view["cycle_groups"], [["controllers/user_controller.py", "services/user_service.py"]])
-        self.assertEqual(found[("controllers/user_controller.py", "services/user_service.py")]["data"]["status"] in {"cycle", "violation"}, True)
+        self.assertIn(found[("services/user_service.py", "controllers/user_controller.py")]["status"], {"cycle", "violation", "upward"})
+        self.assertIn(found[("controllers/user_controller.py", "services/user_service.py")]["status"], {"cycle", "violation"})
 
     def test_type_only_imports_are_soft(self):
         write_tree(self.root, {
@@ -70,25 +77,53 @@ class GraphViewTests(unittest.TestCase):
                 "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from services.user_service import UserService\n"
             ),
         })
-        view = build_graph_view(analyze_project_architecture(self.root))
-        edge = edges(view).get(("controllers/admin_controller.py", "services/user_service.py"))
-        self.assertIsNotNone(edge)
-        self.assertEqual(edge["data"]["kind"], "soft")
-        self.assertIn("soft", edge["classes"])
+        found = imports(build_graph_view(analyze_project_architecture(self.root)))
+        self.assertTrue(found[("controllers/admin_controller.py", "services/user_service.py")]["soft"])
+        self.assertFalse(found[("controllers/user_controller.py", "services/user_service.py")]["soft"])
 
     def test_folders_when_there_are_no_layers(self):
-        root = tempfile.mkdtemp(prefix="adre-graph-flat-")
-        self.addCleanup(shutil.rmtree, root, True)
-        write_tree(root, {"app/a.py": "from lib import b\n", "lib/b.py": "x = 1\n", "lib/__init__.py": ""})
-        view = build_graph_view(analyze_project_architecture(root))
+        view = self.build({
+            "app/a.py": "from lib import b\nfrom lib import c\n", "lib/b.py": "x = 1\n", "lib/c.py": "", "lib/__init__.py": "",
+        })
         self.assertFalse(view["layered"])
-        self.assertEqual({group["name"] for group in view["groups"]}, {"app", "lib"})
+        start = view["views"][view["start"]]
+        found = boxes(view, view["start"])
+        self.assertEqual(set(found), {"app", "lib"})
+        self.assertLess(found["app"]["row"], found["lib"]["row"])
+        self.assertEqual([(a["from"], a["to"]) for a in start["arrows"]], [("app", "lib")])
+        # The arrow adds up exactly the imports between the two folders.
+        self.assertEqual(len(start["arrows"][0]["imports"]), view["import_count"])
 
-    def test_short_labels_are_unique(self):
-        labels = short_labels(["a/__init__.py", "b/__init__.py", "a/x.py", "c/d/__init__.py"])
-        self.assertEqual(labels["a/x.py"], "x.py")
-        self.assertEqual(len(set(labels.values())), 4)
-        self.assertEqual(labels["c/d/__init__.py"], "d/__init__.py")
+    def test_every_file_can_be_reached_and_the_first_view_stays_small(self):
+        files = {"src/main/java/app/pkg{0}/part{1}/m.py".format(a, b): "" for a in range(4) for b in range(6)}
+        files.update({"src/main/java/app/pkg0/own.py": "", "tools/x.py": ""})
+        view = self.build(files)
+        views = view["views"]
+        self.assertLessEqual(len(views[view["start"]]["boxes"]), 9)
+        reached, waiting = set(), [view["start"]]
+        while waiting:
+            current = views[waiting.pop()]
+            self.assertTrue(current["boxes"] or current["files"])
+            self.assertTrue(all(crumb in views for crumb in current["crumbs"]))
+            reached.update(current["files"])
+            waiting.extend(box["id"] for box in current["boxes"])
+        self.assertEqual(reached, set(view["files"]))
+        for path, details in view["files"].items():
+            self.assertIn(path, views[details["home"]]["files"])
+
+    def test_folders_that_use_each_other_still_get_rows(self):
+        view = self.build({
+            "a/__init__.py": "", "b/__init__.py": "", "c/__init__.py": "",
+            "a/x.py": "from b import y\nfrom b import z\n", "b/y.py": "from c import w\n", "b/z.py": "from a import v\n",
+            "a/v.py": "", "c/w.py": "",
+        })
+        row = {box_id: box["row"] for box_id, box in boxes(view, view["start"]).items()}
+        self.assertEqual((row["a"], row["b"], row["c"]), (0, 1, 2))
+
+    def test_empty_project(self):
+        view = self.build({"readme.txt": "hi"})
+        self.assertEqual((view["file_count"], view["import_count"]), (0, 0))
+
 
 
 class SnippetTests(unittest.TestCase):
@@ -127,9 +162,9 @@ class GraphPageTests(WebTestCase):
     def test_graph_page_and_snippets(self):
         status, _, body = self.request(self.web.app, "GET", "/graph?path={0}".format(self.root))
         self.assertEqual(status, 200)
-        self.assertIn("Files are grouped by layer", body)
+        self.assertIn("Your layers, top to bottom", body)
         self.assertIn('id="graph-data"', body)
-        self.assertIn('"status": "drift"', body)
+        self.assertIn('"status":"drift"', body)
 
         status, _, body = self.request(self.web.app, "GET", "/api/snippet?path={0}&file=controllers/admin_controller.py&line=1&note=hi".format(self.root))
         self.assertEqual(status, 200)
