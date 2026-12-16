@@ -2,6 +2,7 @@ import os
 from collections import Counter, defaultdict
 
 from adre.analyzers.architecture import analyze_project_architecture
+from adre.paths import posix_path
 
 
 def subsystem_name(file_path):
@@ -344,9 +345,9 @@ def normalize_file_path(file_path, project_path):
     if not file_path:
         return file_path
     if os.path.isabs(file_path):
-        return os.path.relpath(file_path, project_path)
+        return posix_path(os.path.relpath(file_path, project_path))
     if file_path.startswith(project_path):
-        return os.path.relpath(file_path, project_path)
+        return posix_path(os.path.relpath(file_path, project_path))
     return file_path
 
 

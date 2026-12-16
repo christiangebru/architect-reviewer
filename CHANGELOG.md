@@ -4,6 +4,22 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
+## [Unreleased]
+
+### A simpler dependency map
+- **Explore → Map** replaces the graph. It starts with a few boxes (your layers, or your main folders) instead of every file at once. Click a box to look inside, down to a single file with what uses it on the left and what it uses on the right. The path at the top and the browser's Back button take you back.
+- **All files**, next to Map, draws every file and import at once, like the earlier graph: one box per layer or folder. Scroll to zoom, drag to move, point at a file to light up its connections, and click a file or line for details. **Only problems** hides the rest.
+- Only the main arrows are drawn on the map; pointing at a box shows all of its arrows, with the number of imports, and says in words what it uses and what uses it.
+- Imports to look at (new drift, broken layering, circular imports) and files with other problems are listed above the map.
+- The map no longer loads a graph library from the internet, so the whole web UI works offline.
+
+### Windows
+- The install steps now make the `adre` command work in a new terminal; before, they never told Windows where to find it. The README also lists what to do for the usual errors.
+- `python -m adre` works as well as `adre`.
+- The "commit and push" command the web UI shows now runs in Windows PowerShell.
+- File paths are written with `/` on Windows too, so folders, renames and baselines match those from macOS, Linux and the GitHub check. If you saved a baseline on Windows with an earlier version, save it again with `adre baseline`.
+- File names and code with accents or symbols no longer break reading from Git, and **Reveal in File Manager** no longer reports an error after opening the folder.
+
 ## [0.5.0] - 2026-12-09
 
 A redesigned web UI: one project page that answers first, a four-item menu, plain wording, a readable dependency graph and code snippets for findings. The stylesheet now ships with ADRE, so the UI works offline (except the graph library).

@@ -1,4 +1,5 @@
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -32,26 +33,26 @@ def skip_paths(baseline):
 
 
 DOMAIN_HEXAGON = {
-    os.path.join("api", "orders.py"): (
+    posixpath.join("api", "orders.py"): (
         "from domain.service import get_order\n\n\n"
         "def orders_http():\n"
         "    return get_order()\n"
     ),
-    os.path.join("domain", "service.py"): (
+    posixpath.join("domain", "service.py"): (
         "from domain.client import OrderClient\n\n\n"
         "def get_order():\n"
         "    return OrderClient().find()\n"
     ),
-    os.path.join("domain", "client.py"): (
+    posixpath.join("domain", "client.py"): (
         "class OrderClient:\n"
         "    def find(self):\n"
         "        return {'id': 1}\n"
     ),
-    os.path.join("domain", "entity.py"): (
+    posixpath.join("domain", "entity.py"): (
         "class Order:\n"
         "    id = 1\n"
     ),
-    os.path.join("infrastructure", "http_client.py"): (
+    posixpath.join("infrastructure", "http_client.py"): (
         "from domain.client import OrderClient\n\n\n"
         "class HttpOrderClient(OrderClient):\n"
         "    def find(self):\n"
@@ -127,9 +128,9 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-unrelated-domain-")
         try:
             write_tree(temp, {
-                os.path.join("domain", "service.py"): "VALUE = 1\n",
-                os.path.join("domain", "client.py"): "VALUE = 2\n",
-                os.path.join("domain", "notes.py"): "VALUE = 3\n",
+                posixpath.join("domain", "service.py"): "VALUE = 1\n",
+                posixpath.join("domain", "client.py"): "VALUE = 2\n",
+                posixpath.join("domain", "notes.py"): "VALUE = 3\n",
             })
             analysis = analyze_project_architecture(temp, persist_cache=False)
             baseline = analysis["architecture"]
@@ -144,12 +145,12 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-lone-service-")
         try:
             write_tree(temp, {
-                os.path.join("api", "orders.py"): (
+                posixpath.join("api", "orders.py"): (
                     "from domain.service import get_order\n\n\n"
                     "def orders_http():\n"
                     "    return get_order()\n"
                 ),
-                os.path.join("domain", "service.py"): (
+                posixpath.join("domain", "service.py"): (
                     "def get_order():\n"
                     "    return {'id': 1}\n"
                 ),
@@ -168,12 +169,12 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         try:
             files = {}
             for name in ("user", "order"):
-                files[os.path.join("domain", "{0}_service.py".format(name))] = (
+                files[posixpath.join("domain", "{0}_service.py".format(name))] = (
                     "from domain.{0}_repository import Repo\n\n\n"
                     "def get_{0}():\n"
                     "    return Repo().find()\n"
                 ).format(name)
-                files[os.path.join("domain", "{0}_repository.py".format(name))] = (
+                files[posixpath.join("domain", "{0}_repository.py".format(name))] = (
                     "class Repo:\n"
                     "    def find(self):\n"
                     "        return {'id': 1}\n"
@@ -193,15 +194,15 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-worker-hexagon-")
         try:
             files = dict(DOMAIN_HEXAGON)
-            files[os.path.join("workers", "sync.py")] = (
+            files[posixpath.join("workers", "sync.py")] = (
                 "from domain.service import get_order\n\n\n"
                 "def run():\n"
                 "    return get_order()\n"
             )
             write_tree(temp, files)
             analysis = analyze_project_architecture(temp, persist_cache=False)
-            worker = os.path.join("workers", "sync.py")
-            service = os.path.join("domain", "service.py")
+            worker = posixpath.join("workers", "sync.py")
+            service = posixpath.join("domain", "service.py")
             self.assertIn(service, analysis["resolved_graph"].get(worker, []))
             skip_files = [item.get("file") for item in findings_of(analysis, "layer_skip")]
             self.assertFalse(any("workers/" in (name or "").replace("\\", "/") for name in skip_files))
@@ -212,7 +213,7 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-mixed-api-")
         try:
             files = dict(DOMAIN_HEXAGON)
-            files[os.path.join("api", "health.py")] = (
+            files[posixpath.join("api", "health.py")] = (
                 "from infrastructure.http_client import HttpOrderClient\n\n\n"
                 "def health():\n"
                 "    return HttpOrderClient().find()\n"
@@ -230,11 +231,11 @@ class DomainInternalArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-named-noise-")
         try:
             write_tree(temp, {
-                os.path.join("misc", "service.py"): "X = 1\n",
-                os.path.join("misc", "client.py"): "X = 2\n",
-                os.path.join("misc", "repository.py"): "X = 3\n",
-                os.path.join("misc", "manager.py"): "X = 4\n",
-                os.path.join("misc", "handler.py"): "X = 5\n",
+                posixpath.join("misc", "service.py"): "X = 1\n",
+                posixpath.join("misc", "client.py"): "X = 2\n",
+                posixpath.join("misc", "repository.py"): "X = 3\n",
+                posixpath.join("misc", "manager.py"): "X = 4\n",
+                posixpath.join("misc", "handler.py"): "X = 5\n",
                 "app.py": "VALUE = 1\n",
             })
             analysis = analyze_project_architecture(temp, persist_cache=False)
@@ -273,7 +274,7 @@ class HexagonPullRequestTests(unittest.TestCase):
 
     def test_api_to_domain_service_passes(self):
         write_tree(self.root, {
-            os.path.join("api", "catalog.py"): (
+            posixpath.join("api", "catalog.py"): (
                 "from domain.service import get_order\n\n\n"
                 "def catalog_http():\n"
                 "    return get_order()\n"
@@ -291,7 +292,7 @@ class HexagonPullRequestTests(unittest.TestCase):
 
     def test_api_to_infrastructure_is_drift(self):
         write_tree(self.root, {
-            os.path.join("api", "orders.py"): (
+            posixpath.join("api", "orders.py"): (
                 "from domain.service import get_order\n"
                 "from infrastructure.http_client import HttpOrderClient\n\n\n"
                 "def orders_http():\n"
@@ -310,14 +311,14 @@ class HexagonPullRequestTests(unittest.TestCase):
 
     def test_utility_and_tests_pass(self):
         write_tree(self.root, {
-            os.path.join("utils", "clock.py"): "def now():\n    return 1\n",
-            os.path.join("api", "orders.py"): (
+            posixpath.join("utils", "clock.py"): "def now():\n    return 1\n",
+            posixpath.join("api", "orders.py"): (
                 "from domain.service import get_order\n"
                 "from utils.clock import now\n\n\n"
                 "def orders_http():\n"
                 "    return get_order() or now()\n"
             ),
-            os.path.join("tests", "test_orders.py"): (
+            posixpath.join("tests", "test_orders.py"): (
                 "from domain.client import OrderClient\n"
                 "def test_client():\n"
                 "    return OrderClient().find()\n"
@@ -328,7 +329,7 @@ class HexagonPullRequestTests(unittest.TestCase):
 
     def test_worker_subsystem_passes(self):
         write_tree(self.root, {
-            os.path.join("workers", "sync.py"): (
+            posixpath.join("workers", "sync.py"): (
                 "from domain.service import get_order\n\n\n"
                 "def run():\n"
                 "    return get_order()\n"
@@ -339,7 +340,7 @@ class HexagonPullRequestTests(unittest.TestCase):
 
     def test_existing_skip_is_not_new_drift(self):
         write_tree(self.root, {
-            os.path.join("api", "orders.py"): (
+            posixpath.join("api", "orders.py"): (
                 "from domain.service import get_order\n"
                 "from infrastructure.http_client import HttpOrderClient\n\n\n"
                 "def orders_http():\n"
@@ -362,7 +363,7 @@ class MixedApiHexagonPullRequestTests(unittest.TestCase):
         os.makedirs(SCRATCH, exist_ok=True)
         self.root = tempfile.mkdtemp(prefix="adre-mixed-pr-", dir=SCRATCH)
         files = dict(DOMAIN_HEXAGON)
-        files[os.path.join("api", "health.py")] = (
+        files[posixpath.join("api", "health.py")] = (
             "from infrastructure.http_client import HttpOrderClient\n\n\n"
             "def health():\n"
             "    return HttpOrderClient().find()\n"
@@ -386,7 +387,7 @@ class MixedApiHexagonPullRequestTests(unittest.TestCase):
 
     def test_coffee_api_reaching_infrastructure_is_drift(self):
         write_tree(self.root, {
-            os.path.join("api", "orders.py"): (
+            posixpath.join("api", "orders.py"): (
                 "from domain.service import get_order\n"
                 "from infrastructure.http_client import HttpOrderClient\n\n\n"
                 "def orders_http():\n"

@@ -15,11 +15,15 @@ python3 -m venv ~/.adre && ~/.adre/bin/pip install adre-cli
 echo 'export PATH="$HOME/.adre/bin:$PATH"' >> ~/.zshrc   # use ~/.bashrc if your shell is bash
 ```
 
-Windows (PowerShell):
+Windows (in **PowerShell**, not Command Prompt):
 
 ```powershell
-py -m venv $HOME\.adre; & $HOME\.adre\Scripts\pip install adre-cli
+py -m venv "$HOME\.adre"
+& "$HOME\.adre\Scripts\python" -m pip install adre-cli
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\.adre\Scripts", "User")
 ```
+
+The last line lets Windows find the `adre` command.
 
 Then close the terminal and open a new one.
 
@@ -29,7 +33,7 @@ Then close the terminal and open a new one.
 adre
 ```
 
-Your browser opens ADRE with a list of the projects on your computer: click **Open** next to one. Not listed? Click **Choose a folder**. On Windows, type `& $HOME\.adre\Scripts\adre` instead of `adre`.
+Your browser opens ADRE with a list of the projects on your computer: click **Open** next to one. Not listed? Click **Choose a folder**.
 
 Run `adre` inside a project folder and it opens that project straight away. To add the automatic check to your GitHub pull requests, click **Add the GitHub check** on the project's page, then commit and push the file it adds.
 
@@ -42,7 +46,15 @@ Run `adre` inside a project folder and it opens that project straight away. To a
 | `adre review` | Checks your uncommitted changes in the terminal |
 | `adre init` | Adds the automatic check to GitHub pull requests (one time per project; then commit and push the file it creates) |
 
-**Update later:** `~/.adre/bin/pip install --upgrade adre-cli` (Windows: `& $HOME\.adre\Scripts\pip install --upgrade adre-cli`).
+**Update later:** `~/.adre/bin/pip install --upgrade adre-cli` (Windows: `& "$HOME\.adre\Scripts\python" -m pip install --upgrade adre-cli`).
+
+**Problems on Windows?**
+
+| PowerShell says | Do this |
+|---|---|
+| `py` is not recognized | Install Python from [python.org](https://www.python.org/downloads/), open a new PowerShell and repeat step 1 |
+| `adre` is not recognized | Close **all** terminal windows (and VS Code, if you use its terminal) and open a new one. Still not? Start it with `& "$HOME\.adre\Scripts\python" -m adre` |
+| Access is denied, or the app was blocked | Start it with `& "$HOME\.adre\Scripts\python" -m adre` |
 
 ---
 
@@ -59,7 +71,9 @@ Run `adre` inside a project folder and it opens that project straight away. To a
 ```
 cd your-project
 adre init        # shows the architecture ADRE sees and adds the pull-request check
-git add .github/workflows/architecture.yml && git commit -m "Add ADRE" && git push
+git add .github/workflows/architecture.yml
+git commit -m "Add ADRE"
+git push
 ```
 
 That's all. Every pull request now gets a check that fails on new architecture drift and one comment explaining each finding and how to fix it.

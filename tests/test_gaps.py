@@ -3,6 +3,7 @@ and Java/Kotlin/Go support."""
 import io
 import json
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -43,7 +44,7 @@ def analyze(root):
 
 
 def declared_file(data):
-    return {os.path.join(".adre", "architecture.json"): json.dumps(data, indent=2)}
+    return {posixpath.join(".adre", "architecture.json"): json.dumps(data, indent=2)}
 
 
 class DeclaredRuleTests(unittest.TestCase):

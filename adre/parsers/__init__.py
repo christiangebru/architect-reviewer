@@ -5,6 +5,7 @@ from adre.parsers.go import GO_EXTENSIONS, parse_go_file
 from adre.parsers.javascript import JS_EXTENSIONS, parse_javascript_file
 from adre.parsers.jvm import JVM_EXTENSIONS, language_for_jvm, parse_jvm_file
 from adre.parsers.python import parse_python_file
+from adre.paths import posix_path
 
 
 PYTHON_EXTENSIONS = {".py"}
@@ -101,7 +102,7 @@ def collect_source_files(project_root, max_files=None, stats=None):
             file_path = os.path.join(root, filename)
             if os.path.islink(file_path):
                 continue
-            rel_path = os.path.relpath(file_path, project_root)
+            rel_path = posix_path(os.path.relpath(file_path, project_root))
             if max_files and len(files) >= max_files:
                 truncated = True
                 skipped += 1

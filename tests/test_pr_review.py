@@ -1,5 +1,6 @@
 import io
 import os
+import posixpath
 import shutil
 import subprocess
 import tempfile
@@ -51,7 +52,7 @@ def init_repo(root):
 
 def commit_all(root, message):
     git(root, ["add", "-A"])
-    baseline = os.path.join(".adre", "baseline.json")
+    baseline = posixpath.join(".adre", "baseline.json")
     if os.path.isfile(os.path.join(root, ".adre", "baseline.json")):
         git(root, ["add", "-f", baseline])
     git(root, ["commit", "-m", message])
@@ -72,7 +73,7 @@ class PullRequestReviewTests(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_clean_pr_passes(self):
-        write_tree(self.root, {os.path.join("notes", "readme.txt"): "docs only\n"})
+        write_tree(self.root, {posixpath.join("notes", "readme.txt"): "docs only\n"})
         head = commit_all(self.root, "docs")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], PASS)
@@ -82,7 +83,7 @@ class PullRequestReviewTests(unittest.TestCase):
 
     def test_existing_violation_is_not_new_pr_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"
@@ -92,7 +93,7 @@ class PullRequestReviewTests(unittest.TestCase):
         analysis = analyze_project_architecture(self.root)
         save_architecture_baseline(analysis["architecture"])
         accepted = commit_all(self.root, "update baseline to include existing skip")
-        write_tree(self.root, {os.path.join("notes", "todo.txt"): "unrelated\n"})
+        write_tree(self.root, {posixpath.join("notes", "todo.txt"): "unrelated\n"})
         head = commit_all(self.root, "unrelated notes")
         result = review_pull_request(self.root, accepted, head)
         self.assertEqual(result["status"], PASS, result.get("summary"))
@@ -101,7 +102,7 @@ class PullRequestReviewTests(unittest.TestCase):
 
     def test_new_layer_skip_is_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"
@@ -119,7 +120,7 @@ class PullRequestReviewTests(unittest.TestCase):
 
     def test_new_repository_bypass_is_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "user_controller.py"): (
+            posixpath.join("controllers", "user_controller.py"): (
                 "import sqlite3\n"
                 "from services.user_service import get_user\n\n\n"
                 "def get_user_http():\n"
@@ -146,7 +147,7 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(result["incremental"]["changed"], 1)
 
     def test_added_file_without_boundary_violation_passes(self):
-        write_tree(self.root, {os.path.join("scripts", "hello.py"): "VALUE = 1\n"})
+        write_tree(self.root, {posixpath.join("scripts", "hello.py"): "VALUE = 1\n"})
         head = commit_all(self.root, "add helper")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], PASS)
@@ -164,7 +165,7 @@ class PullRequestReviewTests(unittest.TestCase):
         os.remove(os.path.join(self.root, ".adre", "baseline.json"))
         git(self.root, ["add", "-A"])
         missing = commit_all(self.root, "drop baseline")
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, missing, head)
         # No saved baseline: the architecture is learned from the base branch.
@@ -182,7 +183,7 @@ class PullRequestReviewTests(unittest.TestCase):
             handle.write("{not json")
         git(self.root, ["add", "-A"])
         invalid = commit_all(self.root, "break baseline")
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, invalid, head)
         self.assertEqual(result["status"], BASELINE_INVALID)
@@ -193,16 +194,16 @@ class PullRequestReviewTests(unittest.TestCase):
         baseline = dict(analysis["architecture"])
         baseline["schema_version"] = BASELINE_SCHEMA_VERSION + 20
         save_architecture_baseline(baseline, destination=path)
-        git(self.root, ["add", "-f", os.path.join(".adre", "baseline.json")])
+        git(self.root, ["add", "-f", posixpath.join(".adre", "baseline.json")])
         unsupported = commit_all(self.root, "unsupported schema")
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, unsupported, head)
         self.assertEqual(result["status"], BASELINE_INVALID)
 
     def test_new_dependency_direction_is_drift(self):
         write_tree(self.root, {
-            os.path.join("services", "user_service.py"): (
+            posixpath.join("services", "user_service.py"): (
                 "from controllers.user_controller import get_user_http\n"
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def get_user():\n"
@@ -218,12 +219,12 @@ class PullRequestReviewTests(unittest.TestCase):
 
     def test_multiple_new_findings(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"
             ),
-            os.path.join("controllers", "user_controller.py"): (
+            posixpath.join("controllers", "user_controller.py"): (
                 "import sqlite3\n"
                 "from services.user_service import get_user\n\n\n"
                 "def get_user_http():\n"
@@ -245,7 +246,7 @@ class PullRequestReviewTests(unittest.TestCase):
         self.assertEqual(exit_code_for(result), 1)
 
     def test_head_mismatch_is_error(self):
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         commit_all(self.root, "move head forward")
         result = review_pull_request(self.root, self.base, self.base)
         self.assertEqual(result["status"], ERROR)
@@ -338,7 +339,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_normal_review_compares_against_base_tree(self):
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "docs")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], PASS)
@@ -357,7 +358,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
         )
 
     def test_rename_inside_accepted_cycle_is_not_drift(self):
-        write_tree(self.root, {os.path.join("repositories", "user_repository.py"): CYCLIC_REPOSITORY})
+        write_tree(self.root, {posixpath.join("repositories", "user_repository.py"): CYCLIC_REPOSITORY})
         commit_all(self.root, "cycle already on main")
         analysis = analyze_project_architecture(self.root)
         self.assertTrue(analysis["cycles"])
@@ -373,7 +374,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
 
     def test_rename_of_file_with_accepted_db_access_is_not_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "user_controller.py"): (
+            posixpath.join("controllers", "user_controller.py"): (
                 "import sqlite3\n"
                 "from services.user_service import get_user\n\n\n"
                 "def get_user_http():\n"
@@ -392,7 +393,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
     def test_drift_on_base_after_baseline_is_not_blamed_on_pr(self):
         # Drift merged to main without refreshing the baseline.
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"
@@ -411,7 +412,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
         git_mv(self.root, "services/user_service.py", "services/user_svc.py")
         replace_in(self.root, "controllers/user_controller.py", "user_service", "user_svc")
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"
@@ -424,7 +425,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
         self.assertEqual(changed, {"controllers/admin_controller.py"})
 
     def test_new_cycle_is_still_reported(self):
-        write_tree(self.root, {os.path.join("repositories", "user_repository.py"): CYCLIC_REPOSITORY})
+        write_tree(self.root, {posixpath.join("repositories", "user_repository.py"): CYCLIC_REPOSITORY})
         head = commit_all(self.root, "introduce cycle")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], DRIFT)
@@ -438,7 +439,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
             init_repo(sub_root)
             save_architecture_baseline(analyze_project_architecture(project)["architecture"])
             git(sub_root, ["add", "-A"])
-            git(sub_root, ["add", "-f", os.path.join("backend", ".adre", "baseline.json")])
+            git(sub_root, ["add", "-f", posixpath.join("backend", ".adre", "baseline.json")])
             git(sub_root, ["commit", "-m", "baseline"])
             base = git(sub_root, ["rev-parse", "HEAD"]).stdout.strip()
             git_mv(sub_root, "backend/services/user_service.py", "backend/services/user_svc.py")
@@ -460,7 +461,7 @@ class BaseTreeComparisonTests(unittest.TestCase):
         import adre.core.pr_review as pr_review
 
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n\n"
                 "def admin_users():\n"
                 "    return UserRepository().find()\n"

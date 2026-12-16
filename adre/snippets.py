@@ -64,7 +64,8 @@ def highlight_line(text, language):
 def _git(project_path, args):
     try:
         return subprocess.run(
-            ["git", "-C", project_path] + args, capture_output=True, text=True, timeout=10, check=False
+            ["git", "-C", project_path] + args, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=10, check=False
         )
     except (OSError, subprocess.SubprocessError):
         return None

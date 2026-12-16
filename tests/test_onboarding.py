@@ -218,7 +218,7 @@ class DiscoveryTests(unittest.TestCase):
         repositories._discovery_cache.update(at=0.0, home=None, projects=[])
 
     def repo(self, relative, files=None):
-        path = os.path.join(self.home, relative)
+        path = os.path.normpath(os.path.join(self.home, relative))
         write_tree(path, files if files is not None else CLEAN_LAYERED)
         os.makedirs(os.path.join(path, ".git"), exist_ok=True)
         return path

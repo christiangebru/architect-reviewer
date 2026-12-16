@@ -1,4 +1,5 @@
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -33,7 +34,7 @@ class IncrementalAnalysisTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-changed-")
         try:
             files = dict(CLEAN_LAYERED)
-            files[os.path.join("scripts", "hello.py")] = "VALUE = 1\n"
+            files[posixpath.join("scripts", "hello.py")] = "VALUE = 1\n"
             write_tree(temp, files)
             analyze_project_architecture(temp)
             service = os.path.join(temp, "services", "user_service.py")
@@ -41,8 +42,8 @@ class IncrementalAnalysisTests(unittest.TestCase):
                 handle.write("\n# comment only\n")
             current = analyze_project_architecture(temp)
             incremental = current["incremental"]
-            self.assertIn(os.path.join("services", "user_service.py"), incremental["changed_files"])
-            self.assertIn(os.path.join("scripts", "hello.py"), incremental["reused_files"])
+            self.assertIn(posixpath.join("services", "user_service.py"), incremental["changed_files"])
+            self.assertIn(posixpath.join("scripts", "hello.py"), incremental["reused_files"])
             self.assertEqual(incremental["parsed"], 1)
             self.assertGreater(incremental["reused"], 0)
         finally:
@@ -53,12 +54,12 @@ class IncrementalAnalysisTests(unittest.TestCase):
         try:
             write_tree(temp, CLEAN_LAYERED)
             analyze_project_architecture(temp)
-            write_tree(temp, {os.path.join("scripts", "hello.py"): "VALUE = 1\n"})
+            write_tree(temp, {posixpath.join("scripts", "hello.py"): "VALUE = 1\n"})
             os.remove(os.path.join(temp, "controllers", "user_controller.py"))
             current = analyze_project_architecture(temp)
             incremental = current["incremental"]
-            self.assertIn(os.path.join("scripts", "hello.py"), incremental["added_files"])
-            self.assertIn(os.path.join("controllers", "user_controller.py"), incremental["deleted_files"])
+            self.assertIn(posixpath.join("scripts", "hello.py"), incremental["added_files"])
+            self.assertIn(posixpath.join("controllers", "user_controller.py"), incremental["deleted_files"])
             self.assertEqual(incremental["added"], 1)
             self.assertEqual(incremental["deleted"], 1)
         finally:
@@ -68,7 +69,7 @@ class IncrementalAnalysisTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-invalidate-")
         try:
             files = dict(CLEAN_LAYERED)
-            files[os.path.join("scripts", "hello.py")] = "VALUE = 1\n"
+            files[posixpath.join("scripts", "hello.py")] = "VALUE = 1\n"
             write_tree(temp, files)
             analyze_project_architecture(temp)
             repo = os.path.join(temp, "repositories", "user_repository.py")
@@ -76,10 +77,10 @@ class IncrementalAnalysisTests(unittest.TestCase):
                 handle.write("\n    def extra(self):\n        return 2\n")
             current = analyze_project_architecture(temp)
             incremental = current["incremental"]
-            self.assertIn(os.path.join("repositories", "user_repository.py"), incremental["changed_files"])
-            self.assertIn(os.path.join("services", "user_service.py"), incremental["invalidated_files"])
-            self.assertIn(os.path.join("scripts", "hello.py"), incremental["reused_files"])
-            self.assertNotIn(os.path.join("scripts", "hello.py"), incremental["invalidated_files"])
+            self.assertIn(posixpath.join("repositories", "user_repository.py"), incremental["changed_files"])
+            self.assertIn(posixpath.join("services", "user_service.py"), incremental["invalidated_files"])
+            self.assertIn(posixpath.join("scripts", "hello.py"), incremental["reused_files"])
+            self.assertNotIn(posixpath.join("scripts", "hello.py"), incremental["invalidated_files"])
         finally:
             shutil.rmtree(temp)
 
@@ -150,7 +151,7 @@ class BaselineAuthorityTests(unittest.TestCase):
             baseline_analysis = analyze_project_architecture(temp)
             save_architecture_baseline(baseline_analysis["architecture"])
             write_tree(temp, {
-                os.path.join("controllers", "user_controller.py"): (
+                posixpath.join("controllers", "user_controller.py"): (
                     "import sqlite3\n"
                     "from services.user_service import get_user\n\n\n"
                     "def get_user_http():\n"
@@ -175,11 +176,11 @@ class BaselineAuthorityTests(unittest.TestCase):
         try:
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
-            write_tree(temp, {os.path.join("notes", "scratch.py"): "VALUE = 1\n"})
+            write_tree(temp, {posixpath.join("notes", "scratch.py"): "VALUE = 1\n"})
             current = analyze_project_architecture(temp)
             comparison = compare_to_baseline(baseline_analysis["architecture"], current)
             self.assertFalse(comparison["drift"])
-            self.assertIn(os.path.join("notes", "scratch.py"), current["incremental"]["added_files"])
+            self.assertIn(posixpath.join("notes", "scratch.py"), current["incremental"]["added_files"])
         finally:
             shutil.rmtree(temp)
 
@@ -220,9 +221,15 @@ class BaselineAuthorityTests(unittest.TestCase):
             from adre.core.baseline import resolve_baseline_path
             resolved = resolve_baseline_path(temp, saved)
             self.assertEqual(resolved, os.path.realpath(saved))
-            rel = os.path.relpath(saved, os.getcwd())
-            resolved_rel = resolve_baseline_path(temp, rel)
-            self.assertEqual(os.path.realpath(resolved_rel), os.path.realpath(saved))
+            # A relative path cannot cross Windows drives, so work from the
+            # folder the project is in.
+            previous = os.getcwd()
+            os.chdir(os.path.dirname(os.path.realpath(temp)))
+            try:
+                resolved_rel = resolve_baseline_path(temp, os.path.relpath(saved))
+                self.assertEqual(os.path.realpath(resolved_rel), os.path.realpath(saved))
+            finally:
+                os.chdir(previous)
         finally:
             shutil.rmtree(temp)
 

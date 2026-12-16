@@ -7,6 +7,7 @@ from adre.analyzers.architecture import analyze_project_architecture
 from adre.core.config import MAX_GIT_COMMITS
 from adre.core.rules_shared import classify_architecture_change
 from adre.core.snapshots import compare_snapshot_data, snapshot_from_analysis
+from adre.paths import posix_path
 
 
 def git_argv(cwd, args):
@@ -30,6 +31,8 @@ def run_git_command(cwd, args, check=True, timeout=None):
         git_argv(cwd, args),
         capture_output=True,
         text=True,
+        encoding="utf-8",  # what Git writes, whatever the system's own encoding is
+        errors="replace",
         check=check,
         env=git_env(),
         timeout=timeout,
@@ -330,7 +333,7 @@ def find_most_stable_period(git_snapshots):
 
 def normalize_file_path(file_path, repo_root=None):
     if repo_root:
-        return os.path.relpath(os.path.abspath(file_path), repo_root)
+        return posix_path(os.path.relpath(os.path.abspath(file_path), repo_root))
     return file_path
 
 

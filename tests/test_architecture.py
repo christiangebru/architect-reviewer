@@ -1,4 +1,5 @@
 import os
+import posixpath
 import tempfile
 import unittest
 
@@ -35,7 +36,7 @@ class ParserTests(unittest.TestCase):
 
     def test_javascript_imports_and_symbols(self):
         path = os.path.join(EXAMPLES, "layered_ts", "src", "controllers", "userController.ts")
-        parsed = parse_source_file(path, os.path.join("src", "controllers", "userController.ts"))
+        parsed = parse_source_file(path, posixpath.join("src", "controllers", "userController.ts"))
         self.assertEqual(parsed["language"], "typescript")
         self.assertIn("../services/userService", parsed["imports"])
         self.assertTrue(any(symbol["name"] == "getUserHttp" for symbol in parsed["symbols"]))
@@ -80,9 +81,9 @@ class SelectionTests(unittest.TestCase):
     def test_directory_selection(self):
         project = os.path.join(EXAMPLES, "layered_python")
         indexed = [
-            os.path.join("controllers", "user_controller.py"),
-            os.path.join("controllers", "order_controller.py"),
-            os.path.join("services", "user_service.py"),
+            posixpath.join("controllers", "user_controller.py"),
+            posixpath.join("controllers", "order_controller.py"),
+            posixpath.join("services", "user_service.py"),
         ]
         selected, missing = resolve_selected_paths(project, ["controllers"], indexed)
         self.assertEqual(missing, [])
@@ -118,8 +119,8 @@ class ArchitectureFixtureTests(unittest.TestCase):
         analysis = analyze_project_architecture(os.path.join(EXAMPLES, "layered_ts"))
         self.assertEqual(analysis["scope"]["languages"].get("typescript"), 4)
         resolved = analysis["resolved_graph"]
-        controller = os.path.join("src", "controllers", "userController.ts")
-        service = os.path.join("src", "services", "userService.ts")
+        controller = posixpath.join("src", "controllers", "userController.ts")
+        service = posixpath.join("src", "services", "userService.ts")
         self.assertIn(service, resolved.get(controller, []))
         self.assertTrue(findings_of(analysis, "layer_skip"))
 
@@ -142,17 +143,17 @@ class ArchitectureFixtureTests(unittest.TestCase):
 
     def test_selection_expands_related_dependencies(self):
         project = os.path.join(EXAMPLES, "layered_python")
-        selected = [os.path.join("controllers", "user_controller.py")]
+        selected = [posixpath.join("controllers", "user_controller.py")]
         analysis = analyze_project_architecture(project, selected_paths=selected, expand_related=True)
         analyzed = set(analysis["scope"]["analyzed_files"])
-        self.assertIn(os.path.join("controllers", "user_controller.py"), analyzed)
-        self.assertIn(os.path.join("services", "user_service.py"), analyzed)
-        self.assertIn(os.path.join("repositories", "user_repository.py"), analyzed)
+        self.assertIn(posixpath.join("controllers", "user_controller.py"), analyzed)
+        self.assertIn(posixpath.join("services", "user_service.py"), analyzed)
+        self.assertIn(posixpath.join("repositories", "user_repository.py"), analyzed)
         self.assertEqual(analysis["scope"]["selection_mode"], "subset")
 
     def test_selection_without_expand_stays_narrow(self):
         project = os.path.join(EXAMPLES, "layered_python")
-        selected = [os.path.join("controllers", "user_controller.py")]
+        selected = [posixpath.join("controllers", "user_controller.py")]
         analysis = analyze_project_architecture(project, selected_paths=selected, expand_related=False)
         self.assertEqual(analysis["scope"]["analyzed_files"], selected)
 

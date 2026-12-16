@@ -418,7 +418,8 @@ class OnboardingTests(WebTestCase):
         body = self.dashboard()
         # Written but not pushed yet: the checklist says how to commit it.
         self.assertFalse(self.step_done(body, "ci_push"))
-        self.assertIn("git add .github/workflows/architecture.yml &amp;&amp; git commit", body)
+        then = "\n" if os.name == "nt" else " &amp;&amp; "
+        self.assertIn("git add .github/workflows/architecture.yml" + then + "git commit", body)
         commit_all(self.root, "ci")
         self.assertNotIn("data-onboarding", self.dashboard())
 
@@ -571,7 +572,7 @@ class ProjectPageTests(WebTestCase):
         nav = re.search(r'<div class="nav-links">(.*?)</div>', body, re.S).group(1)
         self.assertEqual(re.findall(r'>([A-Za-z]+)</a>', nav), ["Projects", "Review", "Rules", "Explore"])
         self.assertIn('class="nav-link is-active" aria-current="page">Review<', body)
-        for page, tab in (("/explore", "Overview"), ("/graph", "Graph"), ("/decisions", "Decisions"),
+        for page, tab in (("/explore", "Overview"), ("/graph", "Map"), ("/decisions", "Decisions"),
                           ("/evolution", "History"), ("/stability", "Stability")):
             status, _, body = self.get("{0}?path={1}".format(page, self.root))
             self.assertEqual(status, 200, page)

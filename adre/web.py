@@ -35,6 +35,7 @@ from adre.core.git_intelligence import run_git, run_git_command
 from adre.core.setup import WORKFLOW_REL_PATH, git_root, workflow_path, workflow_yaml, write_workflow
 from adre.core.pr_comment import TITLES as FINDING_TITLES, fix_hint
 from adre.graph_view import build_graph_view
+from adre.paths import posix_path
 from adre.snippets import changed_lines, highlight_line, language_for
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
@@ -253,7 +254,8 @@ def reveal_in_file_manager(file_path):
         subprocess.run(["open", "-R", absolute_path], check=True, capture_output=True, text=True)
         return "finder"
     if system == "Windows":
-        subprocess.run(["explorer", "/select,", absolute_path], check=True, capture_output=True, text=True)
+        # Explorer reports exit code 1 even when it opened the folder.
+        subprocess.run(["explorer", "/select,", absolute_path], check=False, capture_output=True)
         return "explorer"
     parent = os.path.dirname(absolute_path)
     opener = shutil.which("xdg-open")
@@ -773,39 +775,115 @@ def liquid_glass_styles():
         .project-details > summary { list-style: none; }
         .project-details > summary::-webkit-details-marker { display: none; }
 
-        /* Dependency graph */
-        .graph-stat { display: inline-flex; gap: 8px; align-items: baseline; border-radius: 10px; padding: 5px 10px; font-size: 12px;
-            color: rgb(148,163,184); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); }
-        .graph-stat b { color: white; font-size: 14px; }
-        .graph-stat.stat-drift b { color: #fda4af; } .graph-stat.stat-violation b { color: #fdba74; } .graph-stat.stat-cycle b { color: #fcd34d; }
-        .graph-toolbar { position: absolute; left: 16px; top: 12px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-            padding: 8px 10px; border-radius: 14px; background: rgba(22,24,28,0.88); border: 1px solid rgba(255,255,255,0.10); backdrop-filter: blur(8px); max-width: calc(100% - 32px); }
-        .graph-search { width: 210px; border-radius: 9px; padding: 5px 10px; font-size: 13px; color: #e2e8f0; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.12); outline: none; }
-        .graph-search:focus { border-color: rgba(125,211,252,0.6); }
-        .graph-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: rgb(203,213,225); cursor: pointer; }
-        .graph-legend { position: absolute; left: 16px; bottom: 14px; z-index: 10; display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px;
-            font-size: 11.5px; color: rgb(203,213,225); background: rgba(22,24,28,0.88); border: 1px solid rgba(255,255,255,0.10); }
-        .lg-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid rgba(203,213,225,0.5); margin-right: 8px; vertical-align: middle; }
-        .lg-drift { border-top: 3px solid #fb7185; } .lg-violation { border-top-color: rgb(251,146,60); } .lg-cycle { border-top-color: rgb(251,191,36); }
-        .lg-soft { border-top-style: dashed; }
-        .lg-box { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin: 0 12px 0 4px; vertical-align: middle; }
-        .lg-hub { background: #3a3222; border: 1px solid rgba(251,191,36,0.6); }
-        .graph-panel { position: absolute; right: 16px; top: 12px; bottom: 14px; z-index: 15; width: min(440px, calc(100% - 32px)); overflow-y: auto;
-            padding: 18px; border-radius: 16px; background: rgba(22,24,28,0.96); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
-        .graph-close { position: absolute; right: 12px; top: 8px; font-size: 22px; color: rgb(148,163,184); }
-        .graph-close:hover { color: white; }
-        .graph-list { margin-top: 6px; display: grid; gap: 4px; font-size: 13px; }
-        .graph-link { color: #bae6fd; text-align: left; word-break: break-all; }
-        .graph-link:hover { text-decoration: underline; }
-        .edge-chip { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; color: rgb(203,213,225); border: 1px solid rgba(255,255,255,0.14); }
-        .chip-drift { color: #fecdd3; border-color: rgba(251,113,133,0.6); background: rgba(244,63,94,0.15); }
-        .chip-violation, .chip-upward { color: #fed7aa; border-color: rgba(251,146,60,0.6); }
-        .chip-cycle { color: #fde68a; border-color: rgba(251,191,36,0.6); }
-        .graph-finding { border-radius: 10px; padding: 8px 10px; background: rgba(251,146,60,0.08); border: 1px solid rgba(251,146,60,0.25); color: rgb(226,232,240); }
-        .graph-finding.is-drift { background: rgba(244,63,94,0.10); border-color: rgba(251,113,133,0.35); }
-        .graph-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 5; max-width: 420px; text-align: center;
-            padding: 16px 20px; border-radius: 14px; color: rgb(203,213,225); background: rgba(22,24,28,0.9); border: 1px solid rgba(255,255,255,0.1); font-size: 14px; }
-        @media (max-width: 768px) { .graph-legend { display: none; } .graph-search { width: 150px; } }
+        /* Dependency map */
+        .map-muted, .map-path { color: rgb(148,163,184); font-size: 12px; }
+        .map-path { display: block; overflow-wrap: anywhere; }
+        .map-lead { margin-top: 4px; font-size: 13px; color: rgb(148,163,184); }
+        .map-empty { padding: 8px 2px; font-size: 13px; color: rgb(148,163,184); }
+        .map-find { position: relative; width: min(280px, 100%); }
+        .map-search { width: 100%; border-radius: 10px; padding: 8px 12px; font-size: 14px; color: #e2e8f0; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.16); }
+        .map-results { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(380px, 90vw); padding: 6px; border-radius: 12px;
+            background: #1c2129; border: 1px solid rgba(255,255,255,0.16); box-shadow: 0 16px 40px rgba(0,0,0,0.5); }
+        .map-result { display: block; padding: 7px 10px; border-radius: 8px; }
+        .map-result:hover, .map-result:focus-visible { background: rgba(255,255,255,0.08); }
+        .map-crumbs { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 14px; font-size: 14px; color: white; }
+        .map-crumbs a { color: #bae6fd; }
+        .map-crumbs a:hover, .map-file:hover { text-decoration: underline; }
+        .map-crumbs span, .map-crumbs a { overflow-wrap: anywhere; }
+        .map-good { margin-bottom: 14px; font-size: 14px; color: #a7f3d0; }
+        .map-problems, .map-card { min-width: 0; padding: 16px 18px; border-radius: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); }
+        .map-problems { margin-bottom: 18px; border-color: rgba(251,146,60,0.45); }
+        .map-problem-part + .map-problem-part { margin-top: 12px; }
+        .map-problem-part summary { cursor: pointer; font-size: 16px; font-weight: 600; color: white; }
+        .map-card h2 { font-size: 16px; font-weight: 600; color: white; overflow-wrap: anywhere; }
+        .map-caption { min-height: 42px; font-size: 13px; color: rgb(203,213,225); }
+        .map-canvas { position: relative; display: flex; flex-direction: column; gap: 46px; padding: 6px 0 24px; }
+        .map-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+        .map-boxes { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 40px; pointer-events: none; }
+        .map-box { position: relative; z-index: 1; pointer-events: auto; display: flex; flex-direction: column; gap: 2px; width: 210px; padding: 12px 16px; text-align: center;
+            border-radius: 14px; background: #27303d; border: 1px solid rgba(148,163,184,0.4); transition: border-color .12s, opacity .12s; }
+        .map-box:hover, .map-box:focus-visible { border-color: #7dd3fc; outline: none; box-shadow: 0 0 0 2px rgba(125,211,252,0.35); }
+        .map-box.is-alone { border-style: dashed; }
+        .map-box.is-off { opacity: 0.3; }
+        .map-box-name { font-size: 15px; font-weight: 600; color: white; overflow-wrap: anywhere; }
+        .map-line { fill: none; stroke: #94a3b8; stroke-width: 1.5; opacity: 0.6; }
+        .map-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+        .map-number { display: none; font-size: 12px; font-weight: 600; text-anchor: middle; fill: white; stroke: #1b1e23; stroke-width: 5px; paint-order: stroke; pointer-events: none; }
+        .map-arrow.is-extra:not(.is-on) { display: none; }
+        .has-focus .map-arrow:not(.is-on) { opacity: 0.12; }
+        .map-arrow.is-on .map-line, .map-arrow:hover .map-line { stroke-width: 2.5; opacity: 1; }
+        .map-arrow.is-on .map-number, .map-arrow:hover .map-number, .map-arrow.is-bad .map-number { display: block; }
+        .map-arrow.is-bad .map-line { stroke-width: 2.5; opacity: 1; stroke: #fb923c; }
+        .map-arrow.is-drift .map-line { stroke: #fb7185; } .map-arrow.is-cycle .map-line { stroke: #fbbf24; }
+        .map-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,0.8fr) minmax(0,1fr); gap: 18px; align-items: start; }
+        .map-this { border-color: rgba(125,211,252,0.5); background: rgba(125,211,252,0.07); }
+        .map-open { margin-top: 14px; border-radius: 10px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
+        .map-list { margin-top: 10px; display: grid; gap: 6px; }
+        .map-row { min-width: 0; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid transparent; }
+        .map-row.is-drift { border-color: rgba(251,113,133,0.5); } .map-row.is-violation, .map-row.is-upward { border-color: rgba(251,146,60,0.45); } .map-row.is-cycle { border-color: rgba(251,191,36,0.4); }
+        .map-row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+        .map-row-name { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+        .map-file { color: #bae6fd; font-weight: 500; }
+        .map-file-link { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+        .map-code-button, .map-more { flex: none; font-size: 12px; color: rgb(203,213,225); text-decoration: underline; text-underline-offset: 3px; }
+        .map-code-button:hover, .map-more:hover { color: white; }
+        .map-more { margin-top: 10px; }
+        .map-code { margin-top: 8px; }
+        .map-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+        .map-chip { border-radius: 999px; padding: 1px 8px; font-size: 11px; color: rgb(203,213,225); border: 1px solid rgba(255,255,255,0.2); }
+        .map-chip.is-drift { color: #fecdd3; border-color: #fb7185; } .map-chip.is-violation, .map-chip.is-upward { color: #fed7aa; border-color: #fb923c; } .map-chip.is-cycle { color: #fde68a; border-color: #fbbf24; }
+        .map-problem-text { margin-top: 4px; font-size: 13px; line-height: 1.5; color: rgb(203,213,225); }
+        .map-finding { margin-top: 12px; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid rgba(251,146,60,0.45); overflow-wrap: anywhere; }
+        .map-finding.is-drift { border-color: rgba(251,113,133,0.6); }
+        .map-switch { display: inline-flex; gap: 2px; margin-bottom: 16px; padding: 3px; border-radius: 11px; background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.12); }
+        .map-switch a { padding: 5px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; color: rgb(203,213,225); }
+        .map-switch a:hover { color: white; }
+        .map-switch a.is-active { color: white; background: rgba(255,255,255,0.14); }
+        /* All files at once */
+        .all-frame { border-radius: 16px; overflow: hidden; background: rgba(0,0,0,0.18); border: 1px solid rgba(255,255,255,0.10); }
+        .all-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 9px 14px; font-size: 13px; color: rgb(203,213,225); border-bottom: 1px solid rgba(255,255,255,0.10); }
+        .all-bar label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+        .all-bar label:has(:disabled) { opacity: 0.55; cursor: default; }
+        .all-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: #fb923c; }
+        .all-key i { width: 18px; border-top: 3px solid currentColor; }
+        .all-key.is-drift { color: #fb7185; } .all-key.is-cycle { color: #fbbf24; }
+        .all-key.is-file i { width: 16px; height: 11px; border: 2px solid currentColor; border-radius: 3px; }
+        .all-tools { display: flex; gap: 6px; margin-left: auto; }
+        .all-tool { min-width: 32px; padding: 3px 10px; border-radius: 8px; color: white; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); }
+        .all-tool:hover { background: rgba(255,255,255,0.16); }
+        .all-stage { position: relative; }
+        .all-svg { display: block; width: 100%; height: max(440px, calc(100vh - 330px)); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+        .all-svg.is-moving { cursor: grabbing; }
+        .all-box rect { fill: rgba(148,163,184,0.05); stroke: rgba(148,163,184,0.28); }
+        .all-box text { fill: rgb(203,213,225); font-size: 18px; font-weight: 600; }
+        .all-node rect { fill: #27303d; stroke: rgba(148,163,184,0.45); }
+        .all-node text { fill: #e2e8f0; font-size: 12px; text-anchor: middle; }
+        .all-node:focus { outline: none; }
+        .all-node:hover rect, .all-node:focus-visible rect, .all-node.is-chosen rect { stroke: #7dd3fc; stroke-width: 2.5; }
+        .all-node.is-violation rect, .all-node.is-upward rect { stroke: #fb923c; stroke-width: 2; }
+        .all-node.is-drift rect { stroke: #fb7185; stroke-width: 2; } .all-node.is-cycle rect { stroke: #fbbf24; stroke-width: 2; }
+        .all-line { fill: none; stroke: #94a3b8; stroke-width: 1.2; opacity: 0.32; }
+        .all-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
+        .all-edge.is-soft .all-line { stroke-dasharray: 5 4; }
+        .all-edge.is-bad .all-line { stroke: #fb923c; stroke-width: 2.6; opacity: 1; }
+        .all-edge.is-drift .all-line { stroke: #fb7185; } .all-edge.is-cycle .all-line { stroke: #fbbf24; }
+        .all-edge:hover .all-line, .all-edge.is-on .all-line { stroke-width: 2.6; opacity: 1; }
+        .has-focus .all-edge:not(.is-on) .all-line { opacity: 0.05; }
+        .has-focus .all-edge:not(.is-on) .all-hit { pointer-events: none; }
+        .has-focus .all-node:not(.is-on) { opacity: 0.25; }
+        .all-svg .is-hidden { display: none; }
+        .all-svg.is-filtered .all-box { opacity: 0.35; }
+        .all-panel { position: absolute; top: 12px; right: 12px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 16px;
+            border-radius: 14px; background: #1c2129; border: 1px solid rgba(255,255,255,0.16); box-shadow: 0 16px 40px rgba(0,0,0,0.45); }
+        .all-panel[hidden] { display: none; }
+        .all-panel h2 { padding-right: 24px; font-size: 16px; font-weight: 600; color: white; overflow-wrap: anywhere; }
+        .all-panel h3 { margin-top: 18px; font-size: 14px; font-weight: 600; color: white; }
+        .all-close { position: absolute; top: 8px; right: 14px; font-size: 22px; color: rgb(148,163,184); }
+        .all-close:hover { color: white; }
+        .all-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 13px; }
+        @media (max-width: 700px) { .all-panel { position: relative; top: 0; right: 0; width: auto; max-height: none; border-radius: 0; border-width: 1px 0 0; box-shadow: none; } .all-svg { height: 420px; } }
+        @media (max-width: 860px) { .map-columns { grid-template-columns: minmax(0,1fr); } .map-this { order: -1; } }
+        @media (max-width: 560px) { .map-box { width: 138px; padding: 10px; } .map-boxes { gap: 22px 16px; } .map-box-name { font-size: 13px; } }
     </style>
     """
 
@@ -1061,7 +1139,7 @@ def product_nav(encoded_path=None, repo=None, active=None):
 
 EXPLORE_TABS = (
     ("overview", "Overview", "/explore"),
-    ("graph", "Graph", "/graph"),
+    ("graph", "Map", "/graph"),
     ("decisions", "Decisions", "/decisions"),
     ("evolution", "History", "/evolution"),
     ("stability", "Stability", "/stability"),
@@ -2865,8 +2943,10 @@ def ci_snippet(project_path):
 
 
 def ci_commit_command(project_path, ci_file):
-    relative = os.path.relpath(ci_file, os.path.realpath(project_path))
-    return 'git add {0} && git commit -m "Add ADRE architecture check" && git push'.format(relative)
+    relative = posix_path(os.path.relpath(ci_file, os.path.realpath(project_path)))
+    commands = ["git add {0}".format(relative), 'git commit -m "Add ADRE architecture check"', "git push"]
+    # Windows PowerShell 5 does not know "&&"; pasted lines run one by one.
+    return ("\n" if os.name == "nt" else " && ").join(commands)
 
 
 def add_workflow(path):
@@ -4236,185 +4316,625 @@ def stability(path: str):
 GRAPH_SCRIPT = r"""
 <script>
 (() => {
-  const data = JSON.parse(document.getElementById('graph-data').textContent);
-  const CSRF = document.getElementById('graph-data').dataset.csrf;
-  const PROJECT = document.getElementById('graph-data').dataset.project;
-  const STATUS_TEXT = {
-    drift: 'New drift: this import breaks the established architecture',
-    violation: 'Breaks the layering (already in the code)',
-    cycle: 'Part of a circular import',
+  const store = document.getElementById('graph-data');
+  const data = JSON.parse(store.textContent);
+  const PROJECT = store.dataset.project;
+  const page = document.getElementById('map-page');
+  const STATUS = {
+    drift: 'New drift',
+    violation: 'Breaks the layers',
     upward: 'Points up a layer',
-    normal: 'Normal import',
+    cycle: 'Circular import',
   };
-  const cy = cytoscape({
-    container: document.getElementById('cy'),
-    elements: data.elements,
-    layout: { name: 'preset', fit: true, padding: 60 },
-    wheelSensitivity: 0.25,
-    minZoom: 0.08,
-    maxZoom: 2.5,
-    autoungrabify: false,
-    style: [
-      { selector: 'node.group', style: {
-          'shape': 'round-rectangle', 'background-color': 'rgba(148,163,184,0.06)', 'background-opacity': 1,
-          'border-width': 1, 'border-color': 'rgba(148,163,184,0.25)', 'label': 'data(label)',
-          'color': 'rgba(203,213,225,0.9)', 'font-size': 14, 'font-weight': 600, 'text-valign': 'top', 'text-halign': 'center',
-          'text-margin-y': -8, 'padding': 22, 'events': 'no' } },
-      { selector: 'node.layer-group', style: { 'background-color': 'rgba(125,211,252,0.05)', 'border-color': 'rgba(125,211,252,0.28)' } },
-      { selector: 'node[!group]', style: {
-          'shape': 'round-rectangle', 'width': 166, 'height': 34, 'background-color': '#273041',
-          'border-width': 1, 'border-color': 'rgba(255,255,255,0.18)', 'label': 'data(label)', 'color': '#e2e8f0',
-          'font-size': 11.5, 'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis', 'text-max-width': 150,
-          'min-zoomed-font-size': 6 } },
-      { selector: 'node.hotspot', style: { 'background-color': '#3a3222', 'border-color': 'rgba(251,191,36,0.6)' } },
-      { selector: 'node.in-cycle', style: { 'border-style': 'dashed', 'border-color': 'rgba(251,191,36,0.9)', 'border-width': 2 } },
-      { selector: 'node.has-issue', style: { 'border-color': 'rgba(251,146,60,0.95)', 'border-width': 2 } },
-      { selector: 'node.has-drift', style: { 'border-color': '#fb7185', 'border-width': 3, 'background-color': '#3b2330' } },
-      { selector: 'node.parse-error', style: { 'background-color': '#2a2a2a', 'color': '#94a3b8' } },
-      { selector: 'edge', style: {
-          'width': 1.4, 'line-color': 'rgba(203,213,225,0.28)', 'target-arrow-color': 'rgba(203,213,225,0.45)',
-          'target-arrow-shape': 'triangle', 'arrow-scale': 0.9, 'curve-style': 'bezier', 'opacity': 0.9 } },
-      { selector: 'edge.soft', style: { 'line-style': 'dashed', 'line-dash-pattern': [5, 4] } },
-      { selector: 'edge.upward', style: { 'line-color': 'rgba(251,146,60,0.55)', 'target-arrow-color': 'rgba(251,146,60,0.75)', 'width': 1.8 } },
-      { selector: 'edge.cycle', style: { 'line-color': 'rgba(251,191,36,0.85)', 'target-arrow-color': 'rgba(251,191,36,0.95)', 'width': 2.4 } },
-      { selector: 'edge.violation', style: { 'line-color': 'rgba(251,146,60,0.9)', 'target-arrow-color': 'rgba(251,146,60,1)', 'width': 2.6 } },
-      { selector: 'edge.drift', style: { 'line-color': '#fb7185', 'target-arrow-color': '#fb7185', 'width': 3.4, 'z-index': 20 } },
-      { selector: '.faded', style: { 'opacity': 0.2 } },
-      { selector: 'node.faded', style: { 'text-opacity': 0.25 } },
-      { selector: 'node.focus', style: { 'border-color': '#f8fafc', 'border-width': 3, 'z-index': 30 } },
-      { selector: 'edge.focus', style: { 'opacity': 1, 'width': 3, 'z-index': 25 } },
-      { selector: 'node.match', style: { 'border-color': '#7dd3fc', 'border-width': 3 } },
-      { selector: '.hidden-el', style: { 'display': 'none' } },
-    ],
+  const SEVERITY = ['drift', 'violation', 'upward', 'cycle'];
+  const LIST_LIMIT = 30;
+  // 'map' opens a few boxes at a time; 'graph' draws every file at once.
+  let mode = 'map';
+  let zoomToFile = false;
+
+  const importsOf = {};
+  const usersOf = {};
+  data.imports.forEach((item) => {
+    (importsOf[item.source] = importsOf[item.source] || []).push(item);
+    (usersOf[item.target] = usersOf[item.target] || []).push(item);
   });
+  const problems = data.imports.filter((item) => item.status !== 'normal')
+    .sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status));
 
-  const panel = document.getElementById('graph-panel');
-  const panelBody = document.getElementById('graph-panel-body');
-  const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // Files with a problem that is not an import between project files, such as
+  // using the database package directly.
+  const inProblems = new Set(problems.map((item) => item.source));
+  const otherFiles = Object.keys(data.files).filter((path) => data.files[path].findings.length && !inProblems.has(path));
 
-  function clearFocus() {
-    cy.elements().removeClass('faded focus');
-  }
-  function focusOn(collection) {
-    cy.elements().not('.group').addClass('faded');
-    collection.removeClass('faded').addClass('focus');
-  }
-  function openInEditor(file, line) {
-    const form = document.createElement('form');
-    form.method = 'post'; form.action = '/open'; form.target = '_blank';
-    for (const [name, value] of Object.entries({ csrf_token: CSRF, path: PROJECT + '/' + file, line: line || 1 })) {
-      const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input);
-    }
-    document.body.appendChild(form); form.submit(); form.remove();
-  }
-  async function loadSnippet(target, file, line, note) {
-    target.innerHTML = '<div class="code-empty">Loading code…</div>';
-    const query = new URLSearchParams({ path: PROJECT, file, line: line || 1, note: note || '' });
-    try {
-      const response = await fetch('/api/snippet?' + query.toString());
-      target.innerHTML = response.ok ? await response.text() : '<div class="code-empty">Code could not be loaded.</div>';
-    } catch (error) {
-      target.innerHTML = '<div class="code-empty">Code could not be loaded.</div>';
-    }
-  }
-  function fileLink(id) {
-    const node = cy.getElementById(id);
-    return '<button type="button" class="graph-link" data-jump="' + esc(id) + '">' + esc(node.data('label') || id) + '</button>';
-  }
-
-  function showNode(node) {
-    clearFocus();
-    const out = node.outgoers('edge'); const inc = node.incomers('edge');
-    focusOn(node.union(out).union(inc).union(out.targets()).union(inc.sources()));
-    const d = node.data();
-    const findings = (d.findings || []).map((f) =>
-      '<li class="graph-finding ' + (f.kind === 'drift' ? 'is-drift' : '') + '"><b>' + (f.kind === 'drift' ? 'New drift' : 'Existing problem') +
-      '</b> · ' + esc(f.text || f.type) + '</li>').join('');
-    const list = (edges, end) => edges.map((e) => '<li>' + fileLink(e[end]().id()) +
-      (e.data('status') !== 'normal' ? ' <span class="edge-chip chip-' + e.data('status') + '">' + esc(e.data('status') === 'drift' ? 'new drift' : e.data('status')) + '</span>' : '') +
-      (e.data('kind') === 'soft' ? ' <span class="edge-chip">type-only / deferred</span>' : '') + '</li>').join('');
-    panelBody.innerHTML =
-      '<div class="text-xs uppercase tracking-wide text-slate-400">' + esc(d.layer) + (d.role && d.role !== 'unknown' ? ' · ' + esc(d.role) : '') + '</div>' +
-      '<h2 class="mt-1 break-all text-base font-semibold text-white">' + esc(d.path) + '</h2>' +
-      '<div class="mt-2 flex flex-wrap gap-2 text-xs text-slate-300"><span class="edge-chip">imports ' + d.imports + '</span><span class="edge-chip">imported by ' + d.importedBy + '</span>' +
-      (d.cycle ? '<span class="edge-chip chip-cycle">in a cycle</span>' : '') + (node.hasClass('hotspot') ? '<span class="edge-chip chip-upward">hub</span>' : '') + '</div>' +
-      (d.parseError ? '<p class="mt-2 text-xs text-amber-200">Could not be parsed: ' + esc(d.parseError) + '</p>' : '') +
-      (findings ? '<ul class="mt-3 space-y-2 text-sm">' + findings + '</ul>' : '') +
-      '<div class="mt-3 flex flex-wrap gap-2"><button type="button" class="glass-btn source-btn rounded-xl px-3 py-1.5 text-sm font-semibold" data-open="' + esc(d.path) + '">Open in editor</button></div>' +
-      '<div class="mt-4 text-sm font-medium text-slate-300">Imports (' + out.length + ')</div><ul class="graph-list">' + (list(out, 'target') || '<li class="text-slate-400">None</li>') + '</ul>' +
-      '<div class="mt-3 text-sm font-medium text-slate-300">Imported by (' + inc.length + ')</div><ul class="graph-list">' + (list(inc, 'source') || '<li class="text-slate-400">None</li>') + '</ul>';
-    panel.classList.remove('hidden');
-  }
-
-  function showEdge(edge) {
-    clearFocus();
-    focusOn(edge.union(edge.source()).union(edge.target()));
-    const d = edge.data();
-    const line = (d.lines && d.lines[0]) || 1;
-    panelBody.innerHTML =
-      '<div class="text-xs uppercase tracking-wide text-slate-400">Import</div>' +
-      '<h2 class="mt-1 text-base font-semibold text-white">' + fileLink(d.source) + ' <span class="text-slate-400">imports</span> ' + fileLink(d.target) + '</h2>' +
-      '<div class="mt-2 flex flex-wrap gap-2 text-xs"><span class="edge-chip chip-' + esc(d.status) + '">' + esc(STATUS_TEXT[d.status] || d.status) + '</span>' +
-      (d.kind === 'soft' ? '<span class="edge-chip">only for type checking or inside a function</span>' : '') + '</div>' +
-      (d.problem ? '<p class="mt-3 text-sm leading-6 text-slate-200">' + esc(d.problem) + '</p>' : '') +
-      '<div class="mt-3" id="edge-snippet"></div>' +
-      '<div class="mt-3"><button type="button" class="glass-btn source-btn rounded-xl px-3 py-1.5 text-sm font-semibold" data-open="' + esc(d.source) + '" data-line="' + line + '">Open in editor</button></div>';
-    panel.classList.remove('hidden');
-    loadSnippet(document.getElementById('edge-snippet'), d.source, line, d.status === 'normal' ? '' : (STATUS_TEXT[d.status] || ''));
-  }
-
-  cy.on('tap', 'node[!group]', (event) => showNode(event.target));
-  cy.on('tap', 'edge', (event) => showEdge(event.target));
-  cy.on('tap', (event) => { if (event.target === cy) { clearFocus(); panel.classList.add('hidden'); } });
-  panel.addEventListener('click', (event) => {
-    const jump = event.target.closest('[data-jump]');
-    if (jump) { const node = cy.getElementById(jump.dataset.jump); cy.animate({ center: { eles: node }, duration: 250 }); showNode(node); return; }
-    const open = event.target.closest('[data-open]');
-    if (open) openInEditor(open.dataset.open, open.dataset.line);
-  });
-  document.getElementById('graph-close').addEventListener('click', () => { clearFocus(); panel.classList.add('hidden'); });
-
-  // Problems only / type-only toggles.
-  const problemsToggle = document.getElementById('toggle-problems');
-  const softToggle = document.getElementById('toggle-soft');
-  function applyFilters() {
-    cy.batch(() => {
-      cy.elements().removeClass('hidden-el');
-      if (!softToggle.checked) cy.edges('.soft').addClass('hidden-el');
-      if (problemsToggle.checked) {
-        const bad = cy.edges().filter((e) => e.data('status') !== 'normal' && !e.hasClass('hidden-el'));
-        const keep = bad.connectedNodes().union(cy.nodes('.has-drift, .has-issue, .in-cycle'));
-        cy.nodes('[!group]').difference(keep).addClass('hidden-el');
-        cy.edges().difference(bad).addClass('hidden-el');
-        cy.nodes('.group').forEach((group) => { if (group.children().not('.hidden-el').length === 0) group.addClass('hidden-el'); });
-      }
+  // Small DOM builder: text is always set as text, never parsed as HTML.
+  function h(tag, attributes, ...children) {
+    const node = document.createElement(tag);
+    Object.entries(attributes || {}).forEach(([name, value]) => {
+      if (value === null || value === undefined || value === false) return;
+      if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value === true ? '' : value);
     });
+    children.flat().forEach((child) => { if (child !== null && child !== undefined && child !== '') node.append(child); });
+    return node;
   }
-  problemsToggle.addEventListener('change', applyFilters);
-  softToggle.addEventListener('change', applyFilters);
+  const count = (number, word) => number + ' ' + word + (number === 1 ? '' : 's');
+  const link = (kind, ...ids) => '#' + [kind, ...ids].map(encodeURIComponent).join('&');
+  const fileHref = (path) => link(mode === 'graph' ? 'graph' : 'file', path);
+  const folderOf = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : 'top folder';
+  const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
+  const chip = (item) => [
+    STATUS[item.status] ? h('span', { class: 'map-chip is-' + item.status }, STATUS[item.status]) : null,
+    item.soft ? h('span', { class: 'map-chip', title: 'Only for type checking, or inside a function' }, 'Type-only or late') : null,
+  ];
 
-  // Search.
-  const search = document.getElementById('graph-search');
-  search.addEventListener('input', () => {
+  function openInEditor(file, line) {
+    const form = h('form', { method: 'post', action: '/open', target: '_blank' });
+    Object.entries({ csrf_token: store.dataset.csrf, path: PROJECT + '/' + file, line: line || 1 })
+      .forEach(([name, value]) => form.append(h('input', { type: 'hidden', name, value })));
+    document.body.append(form);
+    form.submit();
+    form.remove();
+  }
+
+  function codeButton(item, holder) {
+    const button = h('button', { type: 'button', class: 'map-code-button', 'aria-expanded': 'false' }, 'Show code');
+    button.addEventListener('click', async () => {
+      const open = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!open));
+      button.textContent = open ? 'Show code' : 'Hide code';
+      holder.hidden = open;
+      if (open || holder.childNodes.length) return;
+      const query = new URLSearchParams({ path: PROJECT, file: item.source, line: item.line, note: STATUS[item.status] || '' });
+      let html = '';
+      try {
+        const response = await fetch('/api/snippet?' + query);
+        html = response.ok ? await response.text() : '';
+      } catch (error) { html = ''; }
+      holder.innerHTML = html || '<div class="code-empty">The code could not be loaded.</div>';
+    });
+    return button;
+  }
+
+  // One import as a row. `show` is the end to name: 'source', 'target' or both.
+  function importRow(item, show) {
+    const holder = h('div', { class: 'map-code', hidden: true });
+    const file = (path) => h('a', { href: fileHref(path), class: 'map-file', title: path }, nameOf(path));
+    const title = show === 'both'
+      ? [file(item.source), h('span', { class: 'map-muted' }, ' uses '), file(item.target)]
+      : [file(item[show])];
+    return h('li', { class: 'map-row' + (STATUS[item.status] ? ' is-' + item.status : '') },
+      h('div', { class: 'map-row-top' },
+        h('div', { class: 'map-row-name' }, h('div', {}, title),
+          show === 'both' ? null : h('div', { class: 'map-path' }, folderOf(item[show]))),
+        codeButton(item, holder)),
+      (STATUS[item.status] || item.soft) ? h('div', { class: 'map-chips' }, chip(item)) : null,
+      item.problem ? h('p', { class: 'map-problem-text' }, item.problem) : null,
+      holder);
+  }
+
+  // A list that shows the first rows and a button for the rest.
+  function list(rows, make, empty) {
+    if (!rows.length) return h('p', { class: 'map-empty' }, empty);
+    const items = h('ul', { class: 'map-list' }, rows.slice(0, LIST_LIMIT).map(make));
+    if (rows.length <= LIST_LIMIT) return items;
+    const more = h('button', { type: 'button', class: 'map-more', onclick: () => {
+      items.append(...rows.slice(LIST_LIMIT).map(make));
+      more.remove();
+    } }, 'Show all ' + rows.length);
+    return h('div', {}, items, more);
+  }
+  const worstFirst = (items, end) => [...items].sort((a, b) =>
+    (a.status === 'normal') - (b.status === 'normal') || a[end].localeCompare(b[end]));
+
+  function crumbs(ids, last) {
+    const parts = ids.map((id, index) => {
+      const view = data.views[id];
+      const before = index ? data.views[ids[index - 1]].label + '/' : '';
+      let text = index === 0 ? 'Whole project' : view.own ? 'own files' : view.label;
+      if (index && text.startsWith(before)) text = text.slice(before.length);
+      const current = index === ids.length - 1 && !last;
+      return current ? h('span', { 'aria-current': 'page' }, text) : h('a', { href: link('view', id) }, text);
+    });
+    if (last) parts.push(h('span', { 'aria-current': 'page' }, last));
+    return h('nav', { class: 'map-crumbs', 'aria-label': 'Where you are' },
+      parts.flatMap((part, index) => index ? [h('span', { class: 'map-muted', 'aria-hidden': 'true' }, '›'), part] : [part]));
+  }
+
+  function problemStrip() {
+    if (!problems.length && !otherFiles.length) {
+      return h('p', { class: 'map-good' }, '✓ Nothing here breaks the architecture.');
+    }
+    // Long lists start closed, so the map stays in sight.
+    const part = (title, rows, make) => rows.length
+      ? h('details', { class: 'map-problem-part', open: rows.length <= 4 }, h('summary', {}, title), list(rows, make, '')) : null;
+    return h('section', { class: 'map-problems' },
+      part(count(problems.length, 'import') + ' to look at', problems, (item) => importRow(item, 'both')),
+      part(count(otherFiles.length, 'file') + ' with ' + (problems.length ? 'another' : 'a') + ' problem', otherFiles, (path) =>
+        h('li', { class: 'map-row is-violation' }, h('a', { href: link('file', path), class: 'map-file' }, nameOf(path)),
+          h('span', { class: 'map-path' }, folderOf(path)),
+          h('p', { class: 'map-problem-text' }, data.files[path].findings[0].text))));
+  }
+
+  function fileList(paths) {
+    const rows = [...paths].sort((a, b) =>
+      (usersOf[b] || []).length - (usersOf[a] || []).length || a.localeCompare(b));
+    return list(rows, (path) => {
+      const bad = [...(importsOf[path] || []), ...(usersOf[path] || [])].find((item) => item.status !== 'normal');
+      return h('li', { class: 'map-row' }, h('a', { href: link('file', path), class: 'map-file-link' },
+        h('span', { class: 'map-row-name' }, h('span', { class: 'map-file' }, nameOf(path)),
+          data.layered ? h('span', { class: 'map-path' }, folderOf(path)) : null),
+        bad ? h('span', { class: 'map-chip is-' + bad.status }, STATUS[bad.status])
+          : data.files[path].findings.length ? h('span', { class: 'map-chip is-violation' }, 'Problem') : null,
+        h('span', { class: 'map-muted' }, 'used by ' + (usersOf[path] || []).length + ' · uses ' + (importsOf[path] || []).length)));
+    }, 'No files here.');
+  }
+
+  function drawMap(view, id) {
+    const rows = [];
+    view.boxes.forEach((box) => { (rows[box.row] = rows[box.row] || []).push(box); });
+    const linked = new Set(view.arrows.flatMap((arrow) => [arrow.from, arrow.to]));
+    const labels = Object.fromEntries(view.boxes.map((box) => [box.id, box.label + (box.own ? ' (own files)' : '')]));
+    // At rest, skip arrows a longer way down already implies (A > C when
+    // A > B > C is drawn) and arrows back up. Problems are always drawn.
+    const rowOf = Object.fromEntries(view.boxes.map((box) => [box.id, box.row]));
+    const down = {};
+    view.arrows.forEach((arrow) => {
+      if (rowOf[arrow.to] > rowOf[arrow.from]) (down[arrow.from] = down[arrow.from] || []).push(arrow.to);
+    });
+    const reaches = (from, to) => (down[from] || []).some((next) => next === to || reaches(next, to));
+    const main = new Set(view.arrows.filter((arrow) => STATUS[arrow.status]
+      || (rowOf[arrow.to] > rowOf[arrow.from] && !down[arrow.from].some((next) => next !== arrow.to && reaches(next, arrow.to)))));
+    const partial = main.size < view.arrows.length;
+    const hint = !view.arrows.length ? 'These parts do not import each other. Click one to open it.'
+      : partial ? 'An arrow means “uses”. Only the main arrows are drawn: point at a box to see all of its arrows. Click it to open it.'
+      : 'An arrow means “uses”. Point at a box to see its arrows only. Click it to open it.';
+    const caption = h('p', { class: 'map-caption', 'aria-live': 'polite' }, hint);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'map-arrows');
+    svg.setAttribute('aria-hidden', 'true');
+    const boxes = {};
+    const canvas = h('div', { class: 'map-canvas' }, svg,
+      rows.filter(Boolean).map((row) => h('div', { class: 'map-boxes' }, row.map((box) => {
+        boxes[box.id] = h('a', { href: link('view', box.id), class: 'map-box' + (linked.has(box.id) ? '' : ' is-alone') },
+          h('span', { class: 'map-box-name' }, box.label.split('/').flatMap((part, index) => index ? ['/', h('wbr', {}), part] : [part])),
+          h('span', { class: 'map-muted' }, count(box.count, 'file') + (box.own ? ' directly in this folder' : '')));
+        const focus = () => highlight(box.id);
+        boxes[box.id].addEventListener('mouseenter', focus);
+        boxes[box.id].addEventListener('focus', focus);
+        boxes[box.id].addEventListener('mouseleave', () => highlight(null));
+        boxes[box.id].addEventListener('blur', () => highlight(null));
+        return boxes[box.id];
+      }))));
+
+    const shapes = [];
+    function svgNode(tag, attributes, parent) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+      parent.append(node);
+      return node;
+    }
+    function place() {
+      svg.replaceChildren();
+      shapes.length = 0;
+      const area = canvas.getBoundingClientRect();
+      const rect = (key) => {
+        const r = boxes[key].getBoundingClientRect();
+        return { left: r.left - area.left, right: r.right - area.left, top: r.top - area.top, bottom: r.bottom - area.top,
+          x: r.left - area.left + r.width / 2, y: r.top - area.top + r.height / 2, w: r.width };
+      };
+      // Spread arrow ends along a box edge, ordered by where the other end is.
+      // Arrows drawn at rest and the extra ones on hover are spread apart.
+      const stacked = view.boxes.length > 2 && rows.filter(Boolean).every((row) => row.length === 1);
+      const ends = {};
+      view.arrows.forEach((arrow) => {
+        const a = rect(arrow.from); const b = rect(arrow.to);
+        const way = b.top >= a.bottom ? 'down' : b.bottom <= a.top ? 'up' : 'side';
+        arrow.way = way;
+        if (way === 'side') return;
+        // One box per row: go around the boxes in between.
+        arrow.around = stacked && Object.keys(boxes).some((key) => {
+          const r = rect(key);
+          return key !== arrow.from && key !== arrow.to && r.top > Math.min(a.top, b.top) && r.top < Math.max(a.top, b.top);
+        });
+        if (arrow.around) return;
+        [[arrow.from, way === 'down' ? 'bottom' : 'top', b.x, 'from'], [arrow.to, way === 'down' ? 'top' : 'bottom', a.x, 'to']]
+          .forEach(([key, edge, other, end]) => { const slot = [key, edge, main.has(arrow)].join('\n'); (ends[slot] = ends[slot] || []).push({ arrow, end, other }); });
+      });
+      const at = new Map();
+      Object.entries(ends).forEach(([slot, items]) => {
+        const r = rect(slot.split('\n')[0]);
+        items.sort((p, q) => p.other - q.other).forEach((item, index) => {
+          at.set(item.arrow, { ...(at.get(item.arrow) || {}), [item.end]: r.left + r.w * (index + 1) / (items.length + 1) + (main.has(item.arrow) ? 0 : 26) });
+        });
+      });
+      view.arrows.forEach((arrow) => {
+        const a = rect(arrow.from); const b = rect(arrow.to);
+        let path; let label;
+        if (arrow.around) {
+          const left = arrow.way === 'up';
+          const out = 46 + 14 * Math.abs(view.boxes.findIndex((x) => x.id === arrow.from) - view.boxes.findIndex((x) => x.id === arrow.to));
+          const x1 = left ? a.left : a.right; const x2 = left ? b.left : b.right; const bend = left ? Math.min(x1, x2) - out : Math.max(x1, x2) + out;
+          path = `M ${x1} ${a.y} C ${bend} ${a.y}, ${bend} ${b.y}, ${x2} ${b.y}`;
+          label = { x: (x1 + x2) / 8 + bend * 0.75, y: (a.y + b.y) / 2 };
+        } else if (arrow.way === 'side') {
+          const right = b.x > a.x;
+          const x1 = right ? a.right : a.left; const x2 = right ? b.left : b.right;
+          path = `M ${x1} ${a.y} L ${x2} ${b.y}`;
+          label = { x: (x1 + x2) / 2, y: (a.y + b.y) / 2 };
+        } else {
+          const p = at.get(arrow); const down = arrow.way === 'down';
+          const y1 = down ? a.bottom : a.top; const y2 = down ? b.top : b.bottom; const pull = (y2 - y1) / 2;
+          path = `M ${p.from} ${y1} C ${p.from} ${y1 + pull}, ${p.to} ${y2 - pull}, ${p.to} ${y2}`;
+          label = { x: (p.from + p.to) / 2, y: (y1 + y2) / 2 };
+        }
+        const bad = STATUS[arrow.status];
+        const group = svgNode('g', { class: 'map-arrow' + (main.has(arrow) ? '' : ' is-extra') + (bad ? ' is-bad is-' + arrow.status : '') }, svg);
+        svgNode('path', { d: path, class: 'map-line', 'marker-end': bad ? 'url(#map-tip-' + arrow.status + ')' : 'url(#map-tip)' }, group);
+        const hit = svgNode('path', { d: path, class: 'map-hit' }, group);
+        svgNode('title', {}, hit).textContent = labels[arrow.from] + ' uses ' + labels[arrow.to] + ': ' + count(arrow.imports.length, 'import');
+        hit.addEventListener('click', () => { location.hash = link('between', id, arrow.from, arrow.to); });
+        const text = svgNode('text', { x: label.x, y: label.y + 4, class: 'map-number' }, group);
+        text.textContent = arrow.imports.length;
+        shapes.push({ arrow, group });
+      });
+    }
+    function highlight(key) {
+      canvas.classList.toggle('has-focus', key !== null);
+      const uses = []; const usedBy = [];
+      shapes.forEach(({ arrow, group }) => {
+        const on = key !== null && (arrow.from === key || arrow.to === key);
+        group.classList.toggle('is-on', on);
+        if (on) (arrow.from === key ? uses : usedBy).push(labels[arrow.from === key ? arrow.to : arrow.from]);
+      });
+      const near = new Set(view.arrows.filter((arrow) => arrow.from === key || arrow.to === key).flatMap((arrow) => [arrow.from, arrow.to]));
+      Object.entries(boxes).forEach(([name, box]) => box.classList.toggle('is-off', key !== null && name !== key && !near.has(name)));
+      caption.textContent = key === null ? hint
+        : labels[key] + (uses.length ? ' uses ' + uses.join(', ') : ' uses nothing here')
+          + (usedBy.length ? '. Used by ' + usedBy.join(', ') + '.' : '. Nothing here uses it.');
+    }
+    const watcher = new ResizeObserver(() => { if (canvas.isConnected) place(); else watcher.disconnect(); });
+    watcher.observe(canvas);
+    return h('section', { class: 'map-frame' }, caption, canvas);
+  }
+
+  function showView(id) {
+    const view = data.views[id];
+    const first = id === data.start;
+    const body = [];
+    if (first && (data.hasImports || otherFiles.length)) body.push(problemStrip());
+    if (view.boxes.length) {
+      body.push(drawMap(view, id));
+    } else {
+      const inside = new Set(view.files);
+      const outside = (items, end) => new Set(items.filter((item) => !inside.has(item[end])).map((item) => item[end])).size;
+      const uses = outside(view.files.flatMap((path) => importsOf[path] || []), 'target');
+      const usedBy = outside(view.files.flatMap((path) => usersOf[path] || []), 'source');
+      body.push(h('section', { class: 'map-card' },
+        h('h2', {}, view.own ? 'Files directly in ' + view.label : view.label),
+        h('p', { class: 'map-lead' }, count(view.files.length, 'file') + ', most used first. Used by ' + count(usedBy, 'file')
+          + ' elsewhere; uses ' + count(uses, 'file') + ' elsewhere. Click a file to see which.'),
+        fileList(view.files)));
+    }
+    return [first && view.crumbs.length === 1 ? null : crumbs(view.crumbs), ...body];
+  }
+
+  function findingsOf(path) {
+    const file = data.files[path];
+    return [
+      ...file.findings.map((item) => h('p', { class: 'map-finding' + (item.kind === 'drift' ? ' is-drift' : '') },
+        h('b', {}, item.kind === 'drift' ? 'New drift: ' : 'Existing problem: '), item.text || item.type)),
+      ...(file.parseError ? [h('p', { class: 'map-finding' }, 'ADRE could not read this file fully, so imports may be missing.')] : []),
+    ];
+  }
+
+  function showFile(path) {
+    const file = data.files[path];
+    const uses = worstFirst(importsOf[path] || [], 'target');
+    const users = worstFirst(usersOf[path] || [], 'source');
+    const column = (title, note, rows, end, empty) => h('section', { class: 'map-card' },
+      h('h2', {}, title + ' (' + rows.length + ')'), h('p', { class: 'map-lead' }, note),
+      list(rows, (item) => importRow(item, end), empty));
+    return [
+      crumbs(data.views[file.home].crumbs, nameOf(path)),
+      h('div', { class: 'map-columns' },
+        column('Used by', 'Files that import this one', users, 'source', 'No other file imports it.'),
+        h('section', { class: 'map-card map-this' },
+          h('h2', { class: 'map-this-name' }, nameOf(path)),
+          h('p', { class: 'map-path' }, folderOf(path)),
+          findingsOf(path),
+          h('button', { type: 'button', class: 'glass-btn source-btn map-open', onclick: () => openInEditor(path, 1) }, 'Open in editor')),
+        column('Uses', 'Files this one imports', uses, 'target', 'It imports no other file in this project.')),
+    ];
+  }
+
+  function showBetween(id, from, to) {
+    const view = data.views[id];
+    const arrow = view.arrows.find((item) => item.from === from && item.to === to);
+    const label = (key) => { const box = view.boxes.find((item) => item.id === key); return box.label + (box.own ? ' (own files)' : ''); };
+    const rows = worstFirst(arrow.imports.map((number) => data.imports[number]), 'source');
+    return [
+      crumbs(view.crumbs, label(from) + ' → ' + label(to)),
+      h('section', { class: 'map-card' },
+        h('h2', {}, h('a', { href: link('view', from), class: 'map-file' }, label(from)), ' uses ', h('a', { href: link('view', to), class: 'map-file' }, label(to))),
+        h('p', { class: 'map-lead' }, 'Through ' + count(rows.length, 'import') + '.'),
+        list(rows, (item) => importRow(item, 'both'), '')),
+    ];
+  }
+
+  // Every file and import in one drawing. Built once, so the zoom, position
+  // and switches stay as they were when coming back to it.
+  const SVG = 'http://www.w3.org/2000/svg';
+  const NODE_WIDTH = 168;
+  const NODE_HEIGHT = 34;
+  let allFiles = null;
+  function buildGraph() {
+    const s = (tag, attributes, ...children) => {
+      const node = document.createElementNS(SVG, tag);
+      Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+      node.append(...children);
+      return node;
+    };
+    const place = data.graph.positions;
+    const shorten = (text, size) => text.length > size ? text.slice(0, size - 1) + '…' : text;
+    const shortenStart = (text, size) => text.length > size ? '…' + text.slice(text.length - size + 1) : text;
+    const edges = data.imports.map((item) => {
+      const [x1, y1] = place[item.source]; const [x2, y2] = place[item.target];
+      const dx = x2 - x1; const dy = y2 - y1; const length = Math.hypot(dx, dy) || 1;
+      // A slight bend keeps the two directions of a circular import apart.
+      const bend = Math.min(40, length * 0.12);
+      const mx = (x1 + x2) / 2 - dy / length * bend; const my = (y1 + y2) / 2 + dx / length * bend;
+      const border = (x, y) => {
+        const ex = mx - x; const ey = my - y;
+        const t = Math.min(NODE_WIDTH / 2 / (Math.abs(ex) || 1e-6), NODE_HEIGHT / 2 / (Math.abs(ey) || 1e-6), 1);
+        return (x + ex * t).toFixed(1) + ' ' + (y + ey * t).toFixed(1);
+      };
+      const path = 'M ' + border(x1, y1) + ' Q ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + border(x2, y2);
+      const bad = STATUS[item.status];
+      const hit = s('path', { d: path, class: 'all-hit' });
+      const node = s('g', { class: 'all-edge' + (bad ? ' is-bad is-' + item.status : '') + (item.soft ? ' is-soft' : '') },
+        s('path', { d: path, class: 'all-line', 'marker-end': 'url(#map-tip' + (bad ? '-' + item.status : '') + ')' }), hit,
+        s('title', {}, nameOf(item.source) + ' uses ' + nameOf(item.target) + (bad ? ': ' + bad : '')));
+      hit.addEventListener('click', () => { if (!moved) location.hash = link('graph', item.source, item.target); });
+      return { item, node };
+    });
+    const worst = {};
+    [...problems].reverse().forEach((item) => { worst[item.source] = item.status; worst[item.target] = worst[item.target] || item.status; });
+    const nodes = {};
+    Object.entries(place).forEach(([path, [x, y]]) => {
+      const flag = data.files[path].findings.some((item) => item.kind === 'drift') ? 'drift'
+        : data.files[path].findings.length ? 'violation' : worst[path];
+      const node = s('a', { href: link('graph', path), class: 'all-node' + (flag ? ' is-' + flag : ''), transform: `translate(${x} ${y})`, 'aria-label': path },
+        s('rect', { x: -NODE_WIDTH / 2, y: -NODE_HEIGHT / 2, width: NODE_WIDTH, height: NODE_HEIGHT, rx: 8 }),
+        s('text', { y: 4 }, shorten(nameOf(path), 25)), s('title', {}, path));
+      node.addEventListener('mouseenter', () => { if (!chosen) light([path]); });
+      node.addEventListener('mouseleave', () => { if (!chosen) light(null); });
+      nodes[path] = node;
+    });
+    const boxes = data.graph.boxes.map((box) => s('g', { class: 'all-box' },
+      s('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: 16 }),
+      s('text', { x: box.x + 18, y: box.y + 32 }, shortenStart(box.name, Math.floor((box.width - 36) / 10.5))),
+      s('title', {}, box.name + ': ' + count(box.count, 'file'))));
+    const stage = s('g', {}, ...boxes, ...edges.map((edge) => edge.node), ...Object.values(nodes));
+    const svg = s('svg', { class: 'all-svg', role: 'group', 'aria-label': 'Every file and import' }, stage);
+    const panel = h('aside', { class: 'all-panel', hidden: true, 'aria-live': 'polite' });
+
+    const view = { x: 0, y: 0, scale: 1 };
+    const draw = () => stage.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`);
+    const size = () => svg.getBoundingClientRect();
+    function zoom(factor, x, y) {
+      const area = size();
+      const px = x === undefined ? area.width / 2 : x - area.left; const py = y === undefined ? area.height / 2 : y - area.top;
+      const scale = Math.min(2.5, Math.max(0.05, view.scale * factor));
+      view.x = px - (px - view.x) * scale / view.scale;
+      view.y = py - (py - view.y) * scale / view.scale;
+      view.scale = scale;
+      draw();
+    }
+    function fit() {
+      const area = size();
+      const shown = Object.keys(place).filter((path) => !nodes[path].classList.contains('is-hidden')).map((path) => place[path]);
+      const rects = onlyProblems.checked
+        ? shown.map(([x, y]) => [x - NODE_WIDTH / 2, y - NODE_HEIGHT / 2, x + NODE_WIDTH / 2, y + NODE_HEIGHT / 2])
+        : data.graph.boxes.map((box) => [box.x, box.y, box.x + box.width, box.y + box.height]);
+      if (!rects.length || !area.width) return;
+      const left = Math.min(...rects.map((r) => r[0])); const top = Math.min(...rects.map((r) => r[1]));
+      const right = Math.max(...rects.map((r) => r[2])); const bottom = Math.max(...rects.map((r) => r[3]));
+      view.scale = Math.min(1.2, (area.width - 40) / (right - left), (area.height - 40) / (bottom - top));
+      view.x = (area.width - (left + right) * view.scale) / 2;
+      view.y = (area.height - (top + bottom) * view.scale) / 2;
+      draw();
+    }
+
+    // Light up some files or one import, and dim everything else.
+    let chosen = false;
+    function light(paths, only) {
+      svg.classList.toggle('has-focus', Boolean(paths));
+      const near = new Set(paths || []);
+      edges.forEach(({ item, node }) => {
+        const on = Boolean(paths) && (only ? item === only : item.source === paths[0] || item.target === paths[0]);
+        node.classList.toggle('is-on', on);
+        if (on) { near.add(item.source); near.add(item.target); }
+      });
+      Object.entries(nodes).forEach(([path, node]) => {
+        node.classList.toggle('is-on', near.has(path));
+        node.classList.toggle('is-chosen', Boolean(paths) && !only && path === paths[0]);
+      });
+    }
+
+    const onlyProblems = h('input', { type: 'checkbox', disabled: !problems.length && !otherFiles.length });
+    const typeOnly = h('input', { type: 'checkbox', checked: true });
+    function filter() {
+      const keep = new Set(Object.keys(nodes).filter((path) => data.files[path].findings.length));
+      edges.forEach(({ item, node }) => {
+        const hide = (item.soft && !typeOnly.checked) || (onlyProblems.checked && item.status === 'normal');
+        node.classList.toggle('is-hidden', hide);
+        if (!hide) { keep.add(item.source); keep.add(item.target); }
+      });
+      Object.entries(nodes).forEach(([path, node]) => node.classList.toggle('is-hidden', onlyProblems.checked && !keep.has(path)));
+      svg.classList.toggle('is-filtered', onlyProblems.checked);
+    }
+    onlyProblems.addEventListener('change', () => { filter(); fit(); });
+    typeOnly.addEventListener('change', filter);
+
+    // Scroll to zoom, drag to move. A drag must not also count as a click.
+    let moved = false;
+    svg.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const lines = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      zoom(Math.exp(-Math.max(-120, Math.min(120, lines)) * (event.ctrlKey ? 0.01 : 0.0025)), event.clientX, event.clientY);
+    }, { passive: false });
+    svg.addEventListener('dragstart', (event) => event.preventDefault());
+    svg.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      const from = { x: event.clientX - view.x, y: event.clientY - view.y };
+      const start = { x: event.clientX, y: event.clientY };
+      moved = false;
+      const move = (next) => {
+        if (!next.isPrimary) return;
+        if (!moved && Math.hypot(next.clientX - start.x, next.clientY - start.y) < 5) return;
+        moved = true;
+        svg.classList.add('is-moving');
+        view.x = next.clientX - from.x;
+        view.y = next.clientY - from.y;
+        draw();
+      };
+      const stop = () => {
+        svg.classList.remove('is-moving');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
+    });
+    svg.addEventListener('click', (event) => {
+      if (moved) event.preventDefault();
+      else if (chosen && !event.target.closest('.all-node, .all-hit')) location.hash = link('graph');
+    });
+
+    function center(path) {
+      const area = size();
+      const free = panel.hidden || getComputedStyle(panel).position !== 'absolute' ? area.width : area.width - panel.offsetWidth - 16;
+      const [x, y] = place[path];
+      const px = x * view.scale + view.x; const py = y * view.scale + view.y;
+      const visible = px > 20 && px < free - 20 && py > 15 && py < area.height - 15;
+      if (visible && !zoomToFile) return;
+      if (zoomToFile) view.scale = Math.max(view.scale, 0.9);
+      view.x = free / 2 - x * view.scale;
+      view.y = area.height / 2 - y * view.scale;
+      draw();
+    }
+    function select(source, target) {
+      const item = target && data.imports.find((entry) => entry.source === source && entry.target === target);
+      chosen = Boolean(source);
+      panel.hidden = !chosen;
+      if (!chosen) { light(null); return; }
+      const close = h('a', { href: link('graph'), class: 'all-close', 'aria-label': 'Close' }, '×');
+      if (item) {
+        const row = importRow(item, 'both');
+        panel.replaceChildren(close, h('h2', {}, 'Import'), h('ul', { class: 'map-list' }, row));
+        row.querySelector('.map-code-button').click();
+        light([source], item);
+      } else {
+        const side = (title, rows, end, empty) => [h('h3', {}, title + ' (' + rows.length + ')'), list(rows, (entry) => importRow(entry, end), empty)];
+        panel.replaceChildren(close,
+          h('h2', {}, nameOf(source)), h('p', { class: 'map-path' }, folderOf(source)),
+          ...findingsOf(source),
+          h('div', { class: 'all-actions' },
+            h('button', { type: 'button', class: 'glass-btn source-btn map-open', onclick: () => openInEditor(source, 1) }, 'Open in editor'),
+            h('a', { href: link('file', source), class: 'map-file' }, 'See it in the map')),
+          ...side('Used by', worstFirst(usersOf[source] || [], 'source'), 'source', 'No other file imports it.'),
+          ...side('Uses', worstFirst(importsOf[source] || [], 'target'), 'target', 'It imports no other file in this project.'));
+        light([source]);
+      }
+      panel.scrollTop = 0;
+      // A file hidden by the switches is shown again when it is opened.
+      if (nodes[source].classList.contains('is-hidden')) { onlyProblems.checked = false; filter(); }
+      center(source);
+    }
+
+    const tool = (label, text, action) => h('button', { type: 'button', class: 'all-tool', 'aria-label': label, title: label, onclick: action }, text);
+    const key = (name, text) => problems.some((item) => item.status === name)
+      ? h('span', { class: 'all-key is-' + name }, h('i', {}), text) : null;
+    const element = h('section', { class: 'all-frame' },
+      h('div', { class: 'all-bar' },
+        h('label', {}, onlyProblems, 'Only problems'),
+        data.imports.some((item) => item.soft) ? h('label', { title: 'Imports only for type checking, or inside a function' }, typeOnly, 'Type-only and late imports') : null,
+        Object.entries(STATUS).map(([name, text]) => key(name, text)),
+        otherFiles.length ? h('span', { class: 'all-key is-file' }, h('i', {}), 'File with a problem') : null,
+        h('span', { class: 'all-tools' }, tool('Zoom out', '−', () => zoom(0.8)), tool('Zoom in', '+', () => zoom(1.25)), tool('Show everything', 'Fit', fit))),
+      h('div', { class: 'all-stage' }, svg, panel));
+    return { element, fit, select };
+  }
+
+  function showGraph(ids) {
+    const first = !allFiles;
+    if (first) allFiles = buildGraph();
+    const known = ids.filter((path) => Object.hasOwn(data.files, path));
+    if (allFiles.element.parentNode !== page) page.replaceChildren(allFiles.element);
+    if (first) allFiles.fit();
+    allFiles.select(...known);
+    zoomToFile = false;
+  }
+
+  const switcher = document.getElementById('map-switch');
+  const how = document.getElementById('map-how');
+  const mapText = how.textContent;
+  function showSwitch(file) {
+    const option = (name, text, target) => h('a', { href: target, class: mode === name ? 'is-active' : '', 'aria-current': mode === name ? 'true' : null }, text);
+    switcher.replaceChildren(
+      option('map', 'Map', file ? link('file', file) : link('view', data.start)),
+      option('graph', 'All files', file ? link('graph', file) : link('graph')));
+    how.textContent = mode === 'graph'
+      ? 'Every file and import at once. Scroll to zoom, drag to move, and click a file or a line to see its details.' : mapText;
+  }
+
+  // The address holds what is open, so the browser's Back button works.
+  function render() {
+    let content;
+    let parts = [''];
+    try { parts = location.hash.slice(1).split('&').map(decodeURIComponent); } catch (error) { /* a broken link opens the map */ }
+    const [kind, ...ids] = parts;
+    mode = kind === 'graph' ? 'graph' : 'map';
+    showSwitch((kind === 'graph' || kind === 'file') && Object.hasOwn(data.files, ids[0] || '') ? ids[0] : null);
+    if (mode === 'graph') { showGraph(ids); return; }
+    try {
+      if (kind === 'file' && Object.hasOwn(data.files, ids[0])) content = showFile(ids[0]);
+      else if (kind === 'between') content = showBetween(...ids);
+      else content = showView(kind === 'view' && Object.hasOwn(data.views, ids[0]) ? ids[0] : data.start);
+    } catch (error) {
+      content = showView(data.start);
+    }
+    page.replaceChildren(...content.filter(Boolean));
+    window.scrollTo(0, 0);
+  }
+
+  const search = document.getElementById('map-search');
+  const results = document.getElementById('map-results');
+  function find() {
     const query = search.value.trim().toLowerCase();
-    cy.nodes().removeClass('match');
+    results.hidden = !query;
     if (!query) return;
-    const hits = cy.nodes('[!group]').filter((node) => node.data('path').toLowerCase().includes(query));
-    hits.addClass('match');
-    document.getElementById('graph-search-count').textContent = hits.length ? hits.length + ' found' : 'none';
-  });
+    const paths = Object.keys(data.files).filter((path) => path.toLowerCase().includes(query))
+      .sort((a, b) => nameOf(b).toLowerCase().includes(query) - nameOf(a).toLowerCase().includes(query) || a.length - b.length);
+    results.replaceChildren(...(paths.length ? paths.slice(0, 8).map((path) => h('a', { href: fileHref(path), class: 'map-result' },
+      h('span', { class: 'map-file' }, nameOf(path)), h('span', { class: 'map-path' }, folderOf(path))))
+      : [h('p', { class: 'map-empty' }, 'No file matches.')]));
+    if (paths.length > 8) results.append(h('p', { class: 'map-empty' }, (paths.length - 8) + ' more. Keep typing to narrow it down.'));
+  }
+  function closeSearch() { search.value = ''; results.hidden = true; }
+  search.addEventListener('input', find);
   search.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    const first = cy.nodes('.match').first();
-    if (first.length) { cy.animate({ center: { eles: first }, zoom: Math.max(cy.zoom(), 1), duration: 250 }); showNode(first); }
+    if (event.key === 'Escape') closeSearch();
+    if (event.key === 'Enter') { const first = results.querySelector('a'); if (first && !results.hidden) first.click(); }
   });
+  results.addEventListener('click', (event) => { if (event.target.closest('a')) { zoomToFile = true; closeSearch(); } });
+  document.addEventListener('click', (event) => { if (!event.target.closest('.map-find')) results.hidden = true; });
 
-  document.getElementById('zoom-in').addEventListener('click', () => cy.zoom({ level: cy.zoom() * 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }));
-  document.getElementById('zoom-out').addEventListener('click', () => cy.zoom({ level: cy.zoom() / 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }));
-  document.getElementById('fit').addEventListener('click', () => cy.fit(cy.elements().not('.hidden-el'), 60));
-
-  if (window.innerHeight < 760) document.querySelector('.graph-legend').removeAttribute('open');
-  window.adreGraph = cy;
+  data.hasImports = data.imports.length > 0;
+  window.addEventListener('hashchange', render);
+  render();
 })();
 </script>
 """
@@ -4422,7 +4942,7 @@ GRAPH_SCRIPT = r"""
 
 @app.get("/api/snippet", response_class=HTMLResponse)
 def snippet(path: str, file: str, line: int = 1, note: str = ""):
-    """One code snippet (HTML) for the graph's side panel. Only files inside
+    """One code snippet (HTML) for the dependency map. Only files inside
     the project are served."""
     project_path = resolve_repository_path(path)
     root = os.path.realpath(project_path)
@@ -4450,30 +4970,24 @@ def graph(path: str, select: str = ""):
         comparison = None
     view = build_graph_view(analysis, comparison)
     encoded_path = quote(project_path)
-    counts = view["counts"]
-    graph_json = json.dumps({"elements": view["elements"], "counts": counts}).replace("</", "<\\/")
+    graph_json = json.dumps(
+        {key: view[key] for key in ("layered", "start", "views", "graph", "files", "imports")}, separators=(",", ":")
+    ).replace("</", "<\\/")
 
     if view["layered"]:
-        how = "Files are grouped by layer, top to bottom ({0}). Imports should point down; red lines are new drift.".format(
-            escape(" → ".join(view["chain"]))
-        )
+        how = "Your layers, top to bottom. Each layer should only use the ones below it."
     else:
-        how = "ADRE found no clear layers here, so files are grouped by folder. Click a file or a line for details."
-
-    def chip(label, value, tone=""):
-        return '<span class="graph-stat {0}"><span>{1}</span><b>{2}</b></span>'.format(tone, label, value)
-
-    stats = (
-        chip("Files", view["file_count"]) + chip("Imports", view["edge_count"])
-        + (chip("New drift", counts["drift"], "stat-drift") if view["has_review"] else "")
-        + chip("Break layering", counts["violation"] + counts["upward"], "stat-violation")
-        + chip("In cycles", counts["cycle"], "stat-cycle")
-    )
-    empty = ""
-    if not view["file_count"]:
-        empty = '<div class="graph-empty">No Python, JavaScript/TypeScript, Java, Kotlin or Go files were found in this project.</div>'
-    elif not view["edge_count"]:
-        empty = '<div class="graph-empty">None of these files import each other, so there are no lines to draw. Imports of outside packages are not shown.</div>'
+        how = "The main folders of your project and which ones use each other. Open a folder to look inside."
+    notes = []
+    if view["file_count"] and not view["import_count"]:
+        notes.append("None of these files import each other. Imports of outside packages are not shown.")
+    if view["file_count"] and not view["has_review"]:
+        notes.append("ADRE has nothing to compare your code with yet, so new drift is not marked here.")
+    notes_html = "".join('<p class="map-lead">{0}</p>'.format(note) for note in notes)
+    if view["file_count"]:
+        body = '<nav id="map-switch" class="map-switch" aria-label="How to show it"></nav><div id="map-page"></div>'
+    else:
+        body = '<p class="map-card">No Python, JavaScript/TypeScript, Java, Kotlin or Go files were found in this project.</p>'
 
     return f"""
     <!doctype html>
@@ -4481,60 +4995,42 @@ def graph(path: str, select: str = ""):
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Dependency graph · ADRE</title>
-        <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
+        <title>Dependency map · ADRE</title>
         {liquid_glass_styles()}
         <link rel="stylesheet" href="/static/adre.css">
     </head>
-    <body class="app-bg h-screen overflow-hidden text-slate-100 antialiased">
-        <main class="flex h-screen flex-col">
-            {product_nav(encoded_path, repo_context, active="explore")}
-            {explore_tabs("graph", encoded_path)}
-            <header class="px-4 py-4 md:px-6">
-                <div class="mx-auto flex max-w-6xl flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-                    <div>
-                        <h1 class="text-2xl font-semibold tracking-tight text-white">Dependency graph</h1>
-                        <p class="mt-1 max-w-3xl text-sm text-slate-300">{how}</p>
-                    </div>
-                    <div class="flex flex-wrap gap-2">{stats}</div>
+    <body class="app-bg min-h-screen text-slate-100 antialiased">
+        {product_nav(encoded_path, repo_context, active="explore")}
+        {explore_tabs("graph", encoded_path)}
+        <main class="mx-auto max-w-6xl px-4 py-6 md:px-6">
+            <header class="mb-5 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-semibold tracking-tight text-white">How your code connects</h1>
+                    <p id="map-how" class="mt-1 max-w-3xl text-sm text-slate-300">{how}</p>
+                    {notes_html}
+                </div>
+                <div class="map-find">
+                    <input id="map-search" type="search" placeholder="Find a file…" aria-label="Find a file" autocomplete="off" class="map-search">
+                    <div id="map-results" class="map-results" hidden></div>
                 </div>
             </header>
-            <section class="canvas-bg relative min-h-0 flex-1">
-                <div id="cy" class="absolute inset-0"></div>
-                {empty}
-                <div class="graph-toolbar">
-                    <div class="flex items-center gap-2">
-                        <input id="graph-search" type="search" placeholder="Find a file…" aria-label="Find a file" class="graph-search">
-                        <span id="graph-search-count" class="text-xs text-slate-400"></span>
-                    </div>
-                    <label class="graph-toggle"><input id="toggle-problems" type="checkbox"> Only problems</label>
-                    <label class="graph-toggle"><input id="toggle-soft" type="checkbox" checked> Type-only imports</label>
-                    <div class="flex gap-1">
-                        <button id="zoom-in" class="glass-btn rounded-lg px-2.5 py-1 text-sm" aria-label="Zoom in">+</button>
-                        <button id="zoom-out" class="glass-btn rounded-lg px-2.5 py-1 text-sm" aria-label="Zoom out">−</button>
-                        <button id="fit" class="glass-btn rounded-lg px-2.5 py-1 text-sm">Fit</button>
-                    </div>
-                </div>
-                <details class="graph-legend" open>
-                    <summary class="cursor-pointer text-xs font-medium text-slate-300">Legend</summary>
-                    <div><i class="lg-line lg-drift"></i>New drift</div>
-                    <div><i class="lg-line lg-violation"></i>Breaks layering</div>
-                    <div><i class="lg-line lg-cycle"></i>Circular import</div>
-                    <div><i class="lg-line lg-soft"></i>Type-only / inside a function</div>
-                    <div><i class="lg-line"></i>Import (arrow points to the imported file)</div>
-                    <div><i class="lg-box lg-hub"></i>Hub: many files import it</div>
-                </details>
-                <aside id="graph-panel" class="graph-panel hidden" aria-live="polite">
-                    <button id="graph-close" type="button" class="graph-close" aria-label="Close">×</button>
-                    <div id="graph-panel-body"></div>
-                </aside>
-            </section>
+            {body}
         </main>
+        <svg width="0" height="0" class="absolute" aria-hidden="true"><defs>{map_arrow_tips()}</defs></svg>
         <script id="graph-data" type="application/json" data-csrf="{escape(SESSION_TOKEN, quote=True)}" data-project="{escape(project_path, quote=True)}">{graph_json}</script>
-        {GRAPH_SCRIPT}
+        {GRAPH_SCRIPT if view["file_count"] else ""}
     </body>
     </html>
     """
+
+
+def map_arrow_tips():
+    colors = {"": "#94a3b8", "-drift": "#fb7185", "-violation": "#fb923c", "-upward": "#fb923c", "-cycle": "#fbbf24"}
+    return "".join(
+        '<marker id="map-tip{0}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" '
+        'markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="{1}"/></marker>'.format(name, color)
+        for name, color in colors.items()
+    )
 
 
 def _form_int(value, default=1):

@@ -1,4 +1,5 @@
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -31,16 +32,16 @@ class SourceDiscoveryTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-skip-")
         try:
             write_tree(temp, {
-                os.path.join("controllers", "user_controller.py"): "from services.user_service import get_user\n\ndef run():\n    return get_user()\n",
-                os.path.join("services", "user_service.py"): "def get_user():\n    return 1\n",
-                os.path.join("tests", "test_user_controller.py"): (
+                posixpath.join("controllers", "user_controller.py"): "from services.user_service import get_user\n\ndef run():\n    return get_user()\n",
+                posixpath.join("services", "user_service.py"): "def get_user():\n    return 1\n",
+                posixpath.join("tests", "test_user_controller.py"): (
                     "from repositories.user_repository import UserRepository\n"
                     "def test_users():\n    return UserRepository().find()\n"
                 ),
-                os.path.join("vendor", "legacy_controller.py"): "import sqlite3\n",
-                os.path.join("examples", "controllers", "demo_controller.py"): "from services.demo_service import run\n",
-                os.path.join("examples", "services", "demo_service.py"): "def run():\n    return 1\n",
-                os.path.join("generated", "controllers", "gen_controller.py"): "import sqlite3\n",
+                posixpath.join("vendor", "legacy_controller.py"): "import sqlite3\n",
+                posixpath.join("examples", "controllers", "demo_controller.py"): "from services.demo_service import run\n",
+                posixpath.join("examples", "services", "demo_service.py"): "def run():\n    return 1\n",
+                posixpath.join("generated", "controllers", "gen_controller.py"): "import sqlite3\n",
                 "user_controller.test.ts": "import { getUser } from './services/userService'\n",
             })
             files, _, _ = collect_source_files(temp)
@@ -61,7 +62,7 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-tests-fp-")
         try:
             write_tree(temp, dict(CLEAN_LAYERED, **{
-                os.path.join("tests", "test_user_controller.py"): (
+                posixpath.join("tests", "test_user_controller.py"): (
                     "from repositories.user_repository import UserRepository\n\n"
                     "def test_users():\n    return UserRepository().find()\n"
                 ),
@@ -77,16 +78,16 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-ext-")
         try:
             write_tree(temp, {
-                os.path.join("controllers", "user_controller.py"): (
+                posixpath.join("controllers", "user_controller.py"): (
                     "import flask\n"
                     "from services.user_service import get_user\n\n"
                     "def get_user_http():\n    return get_user()\n"
                 ),
-                os.path.join("services", "user_service.py"): (
+                posixpath.join("services", "user_service.py"): (
                     "from repositories.user_repository import UserRepository\n\n"
                     "def get_user():\n    return UserRepository().find()\n"
                 ),
-                os.path.join("repositories", "user_repository.py"): (
+                posixpath.join("repositories", "user_repository.py"): (
                     "import sqlite3\n\n"
                     "class UserRepository:\n"
                     "    def find(self):\n"
@@ -96,7 +97,7 @@ class RealisticArchitectureTests(unittest.TestCase):
             })
             analysis = analyze_project_architecture(temp, persist_cache=False)
             graph = analysis["resolved_graph"]
-            controller = os.path.join("controllers", "user_controller.py")
+            controller = posixpath.join("controllers", "user_controller.py")
             for targets in graph.values():
                 joined = " ".join(targets)
                 self.assertNotIn("flask", joined)
@@ -110,13 +111,13 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-lib-")
         try:
             write_tree(temp, {
-                os.path.join("src", "app.py"): "def create():\n    return 1\n",
-                os.path.join("src", "context.py"): "from app import create\n\ndef current():\n    return create()\n",
-                os.path.join("examples", "controllers", "demo_controller.py"): (
+                posixpath.join("src", "app.py"): "def create():\n    return 1\n",
+                posixpath.join("src", "context.py"): "from app import create\n\ndef current():\n    return create()\n",
+                posixpath.join("examples", "controllers", "demo_controller.py"): (
                     "from services.demo_service import run\n\ndef handle():\n    return run()\n"
                 ),
-                os.path.join("examples", "services", "demo_service.py"): "def run():\n    return 1\n",
-                os.path.join("test", "test_app.py"): "from src.app import create\n",
+                posixpath.join("examples", "services", "demo_service.py"): "def run():\n    return 1\n",
+                posixpath.join("test", "test_app.py"): "from src.app import create\n",
             })
             analysis = analyze_project_architecture(temp, persist_cache=False)
             self.assertFalse(analysis["architecture"]["enough_structure"])
@@ -129,15 +130,15 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-flask-app-")
         try:
             write_tree(temp, {
-                os.path.join("app", "__init__.py"): "import sqlalchemy\n\ndb = sqlalchemy\n",
-                os.path.join("app", "models.py"): (
+                posixpath.join("app", "__init__.py"): "import sqlalchemy\n\ndb = sqlalchemy\n",
+                posixpath.join("app", "models.py"): (
                     "import sqlalchemy\n\nclass User:\n    id = 1\n"
                 ),
-                os.path.join("app", "auth", "routes.py"): (
+                posixpath.join("app", "auth", "routes.py"): (
                     "import sqlalchemy\nfrom app.models import User\n\n"
                     "def login():\n    return User\n"
                 ),
-                os.path.join("app", "main", "routes.py"): (
+                posixpath.join("app", "main", "routes.py"): (
                     "import sqlalchemy\nfrom app.models import User\n\n"
                     "def index():\n    return User\n"
                 ),
@@ -152,10 +153,10 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-django-")
         try:
             write_tree(temp, {
-                os.path.join("views", "user_views.py"): (
+                posixpath.join("views", "user_views.py"): (
                     "from models.user import User\n\ndef user_page():\n    return User().name\n"
                 ),
-                os.path.join("models", "user.py"): (
+                posixpath.join("models", "user.py"): (
                     "import sqlite3\n\nclass User:\n    name = 'a'\n    def save(self):\n        sqlite3.connect(':memory:')\n"
                 ),
             })
@@ -170,13 +171,13 @@ class RealisticArchitectureTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-mono-")
         try:
             write_tree(temp, {
-                os.path.join("apps", "web", "pages", "home.py"): (
+                posixpath.join("apps", "web", "pages", "home.py"): (
                     "from packages.shared.clock import now\n\ndef page():\n    return now()\n"
                 ),
-                os.path.join("apps", "api", "routes", "users.py"): (
+                posixpath.join("apps", "api", "routes", "users.py"): (
                     "from packages.shared.clock import now\n\ndef users():\n    return now()\n"
                 ),
-                os.path.join("packages", "shared", "clock.py"): "def now():\n    return 1\n",
+                posixpath.join("packages", "shared", "clock.py"): "def now():\n    return 1\n",
             })
             analysis = analyze_project_architecture(temp, persist_cache=False)
             self.assertFalse(findings_of_type(analysis, "layer_skip"))
@@ -228,7 +229,7 @@ class RealisticPullRequestTests(unittest.TestCase):
 
     def test_adding_a_test_is_not_drift(self):
         write_tree(self.root, {
-            os.path.join("tests", "test_user_controller.py"): (
+            posixpath.join("tests", "test_user_controller.py"): (
                 "from repositories.user_repository import UserRepository\n"
                 "def test_users():\n    UserRepository().find()\n"
             ),
@@ -239,8 +240,8 @@ class RealisticPullRequestTests(unittest.TestCase):
 
     def test_adding_a_utility_import_is_not_unexpected_drift(self):
         write_tree(self.root, {
-            os.path.join("utils", "clock.py"): "def now():\n    return 1\n",
-            os.path.join("controllers", "user_controller.py"): (
+            posixpath.join("utils", "clock.py"): "def now():\n    return 1\n",
+            posixpath.join("controllers", "user_controller.py"): (
                 "from services.user_service import get_user\n"
                 "from utils.clock import now\n\n"
                 "def get_user_http():\n    return get_user() or now()\n"
@@ -252,7 +253,7 @@ class RealisticPullRequestTests(unittest.TestCase):
 
     def test_docs_and_config_changes_do_not_resurrect_existing_skip(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n"
                 "def admin_users():\n    return UserRepository().find()\n"
             ),
@@ -263,7 +264,7 @@ class RealisticPullRequestTests(unittest.TestCase):
         accepted = commit_all(self.root, "accept skip in baseline")
         write_tree(self.root, {
             "README.md": "docs\n",
-            os.path.join("config", "settings.json"): "{}\n",
+            posixpath.join("config", "settings.json"): "{}\n",
         })
         head = commit_all(self.root, "docs")
         result = review_pull_request(self.root, accepted, head)
@@ -283,7 +284,7 @@ class RealisticPullRequestTests(unittest.TestCase):
 
     def test_new_skip_still_fails(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import UserRepository\n\n"
                 "def admin_users():\n    return UserRepository().find()\n"
             ),
