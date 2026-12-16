@@ -4,7 +4,9 @@ All notable changes to ADRE are listed here. Versions follow [Semantic Versionin
 
 The package version (`adre --version`) is separate from the analyzer version shown next to it. The analyzer version changes whenever analysis results can change; re-save baselines used with `adre review` after it changes (`adre pr-review` analyzes both trees with the same version, so it is unaffected).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-16
+
+A dependency map that is easy to read, an all-files graph beside it, and fixes that make ADRE work on Windows.
 
 ### A simpler dependency map
 - **Explore → Map** replaces the graph. It starts with a few boxes (your layers, or your main folders) instead of every file at once. Click a box to look inside, down to a single file with what uses it on the left and what it uses on the right. The path at the top and the browser's Back button take you back.
