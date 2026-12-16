@@ -1,4 +1,5 @@
 import os
+import posixpath
 import sys
 import shutil
 import tempfile
@@ -35,17 +36,17 @@ def write_tree(root, files):
 
 
 CLEAN_LAYERED = {
-    os.path.join("controllers", "user_controller.py"): (
+    posixpath.join("controllers", "user_controller.py"): (
         "from services.user_service import get_user\n\n\n"
         "def get_user_http():\n"
         "    return get_user()\n"
     ),
-    os.path.join("services", "user_service.py"): (
+    posixpath.join("services", "user_service.py"): (
         "from repositories.user_repository import UserRepository\n\n\n"
         "def get_user():\n"
         "    return UserRepository().find()\n"
     ),
-    os.path.join("repositories", "user_repository.py"): (
+    posixpath.join("repositories", "user_repository.py"): (
         "import sqlite3\n\n\n"
         "class UserRepository:\n"
         "    def find(self):\n"
@@ -143,9 +144,9 @@ class FixtureArchitectureTests(unittest.TestCase):
         self.assertFalse(findings_of(analysis, "repository_bypass"))
         self.assertFalse(findings_of(analysis, "layer_violation"))
         resolved = analysis["resolved_graph"]
-        controller = os.path.join("controllers", "user_controller.py")
-        self.assertIn(os.path.join("utils", "clock.py"), resolved.get(controller, []))
-        self.assertIn(os.path.join("services", "user_service.py"), resolved.get(controller, []))
+        controller = posixpath.join("controllers", "user_controller.py")
+        self.assertIn(posixpath.join("utils", "clock.py"), resolved.get(controller, []))
+        self.assertIn(posixpath.join("services", "user_service.py"), resolved.get(controller, []))
 
     def test_unsupported_language_is_counted_and_python_is_still_analyzed(self):
         analysis = analyze_project_architecture(os.path.join(EXAMPLES, "unsupported_mix"))
@@ -155,7 +156,7 @@ class FixtureArchitectureTests(unittest.TestCase):
 
     def test_selected_file_baseline_records_subset_scope(self):
         project = os.path.join(EXAMPLES, "layered_python")
-        selected = [os.path.join("controllers", "user_controller.py")]
+        selected = [posixpath.join("controllers", "user_controller.py")]
         analysis = analyze_project_architecture(project, selected_paths=selected, expand_related=False)
         baseline = analysis["architecture"]
         self.assertEqual(baseline["scope"]["selection_mode"], "subset")
@@ -166,11 +167,11 @@ class FixtureArchitectureTests(unittest.TestCase):
 
     def test_selected_file_with_expansion_stays_smaller_than_repository(self):
         project = os.path.join(EXAMPLES, "layered_python")
-        selected = [os.path.join("controllers", "user_controller.py")]
+        selected = [posixpath.join("controllers", "user_controller.py")]
         analysis = analyze_project_architecture(project, selected_paths=selected, expand_related=True)
         baseline = analysis["architecture"]
         self.assertLess(baseline["scope"]["analyzed_file_count"], baseline["scope"]["indexed_file_count"])
-        self.assertIn(os.path.join("repositories", "user_repository.py"), baseline["scope"]["analyzed_files"])
+        self.assertIn(posixpath.join("repositories", "user_repository.py"), baseline["scope"]["analyzed_files"])
 
 
 class BaselinePersistenceTests(unittest.TestCase):
@@ -196,7 +197,7 @@ class BaselinePersistenceTests(unittest.TestCase):
             baseline_analysis = analyze_project_architecture(temp)
             save_architecture_baseline(baseline_analysis["architecture"])
             write_tree(temp, {
-                os.path.join("controllers", "admin_controller.py"): (
+                posixpath.join("controllers", "admin_controller.py"): (
                     "from repositories.user_repository import UserRepository\n\n\n"
                     "def admin_users():\n"
                     "    return UserRepository().find()\n"
@@ -218,7 +219,7 @@ class BaselinePersistenceTests(unittest.TestCase):
             write_tree(temp, CLEAN_LAYERED)
             baseline_analysis = analyze_project_architecture(temp)
             write_tree(temp, {
-                os.path.join("controllers", "user_controller.py"): (
+                posixpath.join("controllers", "user_controller.py"): (
                     "import sqlite3\n"
                     "from services.user_service import get_user\n\n\n"
                     "def get_user_http():\n"
@@ -245,7 +246,7 @@ class BaselinePersistenceTests(unittest.TestCase):
             write_tree(temp, CLEAN_LAYERED)
             analysis = analyze_project_architecture(temp)
             with self.assertRaises(ValueError):
-                save_architecture_baseline(analysis["architecture"], destination=os.path.join("..", "escaped.json"))
+                save_architecture_baseline(analysis["architecture"], destination=posixpath.join("..", "escaped.json"))
         finally:
             shutil.rmtree(temp)
 

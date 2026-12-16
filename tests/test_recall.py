@@ -1,4 +1,5 @@
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -45,8 +46,8 @@ def skip_paths(baseline):
 
 def layered_app_files():
     files = {
-        os.path.join("utils", "clock.py"): "def now():\n    return 1\n",
-        os.path.join("workers", "sync_worker.py"): (
+        posixpath.join("utils", "clock.py"): "def now():\n    return 1\n",
+        posixpath.join("workers", "sync_worker.py"): (
             "from repositories.user_repository import UserRepository\n\n\n"
             "def sync():\n"
             "    return UserRepository().find()\n"
@@ -54,18 +55,18 @@ def layered_app_files():
         "README.md": "Shop application\n",
     }
     for name in ("user", "order", "catalog"):
-        files[os.path.join("controllers", "{0}_controller.py".format(name))] = (
+        files[posixpath.join("controllers", "{0}_controller.py".format(name))] = (
             "from services.{0}_service import get_{0}\n"
             "from utils.clock import now\n\n\n"
             "def {0}_http():\n"
             "    return get_{0}() or now()\n"
         ).format(name)
-        files[os.path.join("services", "{0}_service.py".format(name))] = (
+        files[posixpath.join("services", "{0}_service.py".format(name))] = (
             "from repositories.{0}_repository import Repo\n\n\n"
             "def get_{0}():\n"
             "    return Repo().find()\n"
         ).format(name)
-        files[os.path.join("repositories", "{0}_repository.py".format(name))] = (
+        files[posixpath.join("repositories", "{0}_repository.py".format(name))] = (
             "import sqlite3\n\n\n"
             "class Repo:\n"
             "    def find(self):\n"
@@ -77,17 +78,17 @@ def layered_app_files():
 
 def src_layout_files():
     return {
-        os.path.join("src", "shop", "api", "orders.py"): (
+        posixpath.join("src", "shop", "api", "orders.py"): (
             "from shop.services.orders import get_order\n\n\n"
             "def orders_http():\n"
             "    return get_order()\n"
         ),
-        os.path.join("src", "shop", "services", "orders.py"): (
+        posixpath.join("src", "shop", "services", "orders.py"): (
             "from shop.repositories.orders import OrderRepository\n\n\n"
             "def get_order():\n"
             "    return OrderRepository().find()\n"
         ),
-        os.path.join("src", "shop", "repositories", "orders.py"): (
+        posixpath.join("src", "shop", "repositories", "orders.py"): (
             "import sqlite3\n\n\n"
             "class OrderRepository:\n"
             "    def find(self):\n"
@@ -99,18 +100,18 @@ def src_layout_files():
 
 def backend_layout_files():
     return {
-        os.path.join("backend", "app", "api", "users.py"): (
+        posixpath.join("backend", "app", "api", "users.py"): (
             "from app.service.user import UserService\n\n\n"
             "def create_user():\n"
             "    return UserService().create()\n"
         ),
-        os.path.join("backend", "app", "service", "user.py"): (
+        posixpath.join("backend", "app", "service", "user.py"): (
             "from app.repository.user import UserRepository\n\n\n"
             "class UserService:\n"
             "    def create(self):\n"
             "        return UserRepository().save()\n"
         ),
-        os.path.join("backend", "app", "repository", "user.py"): (
+        posixpath.join("backend", "app", "repository", "user.py"): (
             "import sqlite3\n\n\n"
             "class UserRepository:\n"
             "    def save(self):\n"
@@ -123,7 +124,7 @@ def backend_layout_files():
 def nestjs_style_files():
     files = {}
     for name in ("user", "article", "profile", "tag"):
-        files[os.path.join("src", name, "{0}.controller.ts".format(name))] = (
+        files[posixpath.join("src", name, "{0}.controller.ts".format(name))] = (
             "import {{ {0}Service }} from './{1}.service'\n"
             "import {{ {0}RO }} from './{1}.interface'\n"
             "import {{ Create{0}Dto }} from './dto'\n"
@@ -133,22 +134,22 @@ def nestjs_style_files():
             "  get(): {0}RO {{ return this.service.find() }}\n"
             "}}\n"
         ).format(name.title(), name)
-        files[os.path.join("src", name, "{0}.service.ts".format(name))] = (
+        files[posixpath.join("src", name, "{0}.service.ts".format(name))] = (
             "import {{ {0}Entity }} from './{1}.entity'\n\n"
             "export class {0}Service {{\n"
             "  find(): {0}Entity {{ return new {0}Entity() }}\n"
             "}}\n"
         ).format(name.title(), name)
-        files[os.path.join("src", name, "{0}.entity.ts".format(name))] = (
+        files[posixpath.join("src", name, "{0}.entity.ts".format(name))] = (
             "export class {0}Entity {{\n  id = 1\n}}\n"
         ).format(name.title())
-        files[os.path.join("src", name, "{0}.interface.ts".format(name))] = (
+        files[posixpath.join("src", name, "{0}.interface.ts".format(name))] = (
             "export interface {0}RO {{\n  id: number\n}}\n"
         ).format(name.title())
-        files[os.path.join("src", name, "{0}.module.ts".format(name))] = (
+        files[posixpath.join("src", name, "{0}.module.ts".format(name))] = (
             "export class {0}Module {{}}\n"
         ).format(name.title())
-        files[os.path.join("src", name, "dto.ts")] = (
+        files[posixpath.join("src", name, "dto.ts")] = (
             "export class Create{0}Dto {{}}\n"
         ).format(name.title())
     return files
@@ -157,24 +158,24 @@ def nestjs_style_files():
 def majority_direct_to_repository_files():
     files = {}
     for name in ("users", "articles", "comments", "tags", "profiles"):
-        files[os.path.join("routes", "{0}.py".format(name))] = (
+        files[posixpath.join("routes", "{0}.py".format(name))] = (
             "from repositories.{0} import Repo\n\n\n"
             "def list_{0}():\n"
             "    return Repo().all()\n"
         ).format(name)
-        files[os.path.join("repositories", "{0}.py".format(name))] = (
+        files[posixpath.join("repositories", "{0}.py".format(name))] = (
             "import sqlite3\n\n\n"
             "class Repo:\n"
             "    def all(self):\n"
             "        sqlite3.connect(':memory:')\n"
             "        return []\n"
         )
-    files[os.path.join("routes", "auth.py")] = (
+    files[posixpath.join("routes", "auth.py")] = (
         "from services.tokens import issue_token\n\n\n"
         "def login():\n"
         "    return issue_token()\n"
     )
-    files[os.path.join("services", "tokens.py")] = (
+    files[posixpath.join("services", "tokens.py")] = (
         "def issue_token():\n"
         "    return 'token'\n"
     )
@@ -210,9 +211,9 @@ class SrcAndBackendLayoutRecallTests(unittest.TestCase):
         try:
             write_tree(temp, src_layout_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
-            api = os.path.join("src", "shop", "api", "orders.py")
-            service = os.path.join("src", "shop", "services", "orders.py")
-            repo = os.path.join("src", "shop", "repositories", "orders.py")
+            api = posixpath.join("src", "shop", "api", "orders.py")
+            service = posixpath.join("src", "shop", "services", "orders.py")
+            repo = posixpath.join("src", "shop", "repositories", "orders.py")
             resolved = analysis["resolved_graph"]
             self.assertIn(service, resolved.get(api, []))
             self.assertIn(repo, resolved.get(service, []))
@@ -232,9 +233,9 @@ class SrcAndBackendLayoutRecallTests(unittest.TestCase):
         try:
             write_tree(temp, backend_layout_files())
             analysis = analyze_project_architecture(temp, persist_cache=False)
-            api = os.path.join("backend", "app", "api", "users.py")
-            service = os.path.join("backend", "app", "service", "user.py")
-            repo = os.path.join("backend", "app", "repository", "user.py")
+            api = posixpath.join("backend", "app", "api", "users.py")
+            service = posixpath.join("backend", "app", "service", "user.py")
+            repo = posixpath.join("backend", "app", "repository", "user.py")
             resolved = analysis["resolved_graph"]
             self.assertIn(service, resolved.get(api, []))
             self.assertIn(repo, resolved.get(service, []))
@@ -251,12 +252,12 @@ class SrcAndBackendLayoutRecallTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-ddd-prefix-")
         try:
             files = dict(backend_layout_files())
-            files[os.path.join("backend", "app", "container.py")] = (
+            files[posixpath.join("backend", "app", "container.py")] = (
                 "from app.service.user import UserService\n\n"
                 "container = UserService\n"
             )
-            files[os.path.join("backend", "app", "dto", "user.py")] = "class UserDTO:\n    pass\n"
-            files[os.path.join("backend", "app", "api", "users.py")] = (
+            files[posixpath.join("backend", "app", "dto", "user.py")] = "class UserDTO:\n    pass\n"
+            files[posixpath.join("backend", "app", "api", "users.py")] = (
                 "from app.service.user import UserService\n"
                 "from app.container import container\n"
                 "from app.dto.user import UserDTO\n\n\n"
@@ -300,17 +301,17 @@ class PeerEvidenceRecallTests(unittest.TestCase):
         temp = tempfile.mkdtemp(prefix="adre-fastapi-dep-")
         try:
             write_tree(temp, {
-                os.path.join("app", "api", "routes", "users.py"): (
+                posixpath.join("app", "api", "routes", "users.py"): (
                     "from app.db.repositories.users import UserRepository\n\n\n"
                     "def list_users():\n"
                     "    return UserRepository().all()\n"
                 ),
-                os.path.join("app", "api", "dependencies", "database.py"): (
+                posixpath.join("app", "api", "dependencies", "database.py"): (
                     "import asyncpg\n\n\n"
                     "async def get_connection():\n"
                     "    return asyncpg\n"
                 ),
-                os.path.join("app", "db", "repositories", "users.py"): (
+                posixpath.join("app", "db", "repositories", "users.py"): (
                     "import asyncpg\n\n\n"
                     "class UserRepository:\n"
                     "    def all(self):\n"
@@ -376,8 +377,8 @@ class LayeredAppBaselineTests(unittest.TestCase):
             self.assertTrue(baseline["scope"]["analyzed_file_count"] >= 10)
             self.assertFalse(findings_of(analysis, "layer_skip"))
             self.assertFalse(findings_of(analysis, "repository_bypass"))
-            worker = os.path.join("workers", "sync_worker.py")
-            self.assertIn(os.path.join("repositories", "user_repository.py"), analysis["resolved_graph"].get(worker, []))
+            worker = posixpath.join("workers", "sync_worker.py")
+            self.assertIn(posixpath.join("repositories", "user_repository.py"), analysis["resolved_graph"].get(worker, []))
         finally:
             shutil.rmtree(temp)
 
@@ -411,7 +412,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_2_controller_bypass_is_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import Repo\n\n\n"
                 "def admin_http():\n"
                 "    return Repo().find()\n"
@@ -437,7 +438,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_3_controller_database_bypass_is_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "user_controller.py"): (
+            posixpath.join("controllers", "user_controller.py"): (
                 "import sqlite3\n"
                 "from services.user_service import get_user\n"
                 "from utils.clock import now\n\n\n"
@@ -453,7 +454,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_4_service_database_bypass_is_drift(self):
         write_tree(self.root, {
-            os.path.join("services", "user_service.py"): (
+            posixpath.join("services", "user_service.py"): (
                 "import sqlite3\n"
                 "from repositories.user_repository import Repo\n\n\n"
                 "def get_user():\n"
@@ -468,7 +469,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_5_valid_layered_dependency_passes(self):
         write_tree(self.root, {
-            os.path.join("controllers", "report_controller.py"): (
+            posixpath.join("controllers", "report_controller.py"): (
                 "from services.user_service import get_user\n\n\n"
                 "def report_http():\n"
                 "    return get_user()\n"
@@ -479,7 +480,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_6_utility_dependency_passes(self):
         write_tree(self.root, {
-            os.path.join("services", "order_service.py"): (
+            posixpath.join("services", "order_service.py"): (
                 "from repositories.order_repository import Repo\n"
                 "from utils.clock import now\n\n\n"
                 "def get_order():\n"
@@ -491,7 +492,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_7_test_only_change_passes(self):
         write_tree(self.root, {
-            os.path.join("tests", "test_user_controller.py"): (
+            posixpath.join("tests", "test_user_controller.py"): (
                 "from repositories.user_repository import Repo\n\n"
                 "def test_user():\n"
                 "    return Repo().find()\n"
@@ -503,7 +504,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
     def test_8_documentation_and_config_pass(self):
         write_tree(self.root, {
             "README.md": "updated docs\n",
-            os.path.join("config", "settings.json"): "{}\n",
+            posixpath.join("config", "settings.json"): "{}\n",
         })
         result = self._review("docs and config")
         self.assertEqual(result["status"], PASS, result.get("summary"))
@@ -520,7 +521,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_10_existing_violation_is_not_new_drift(self):
         write_tree(self.root, {
-            os.path.join("controllers", "admin_controller.py"): (
+            posixpath.join("controllers", "admin_controller.py"): (
                 "from repositories.user_repository import Repo\n\n\n"
                 "def admin_http():\n"
                 "    return Repo().find()\n"
@@ -530,7 +531,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         analysis = analyze_project_architecture(self.root, persist_cache=False)
         save_architecture_baseline(analysis["architecture"])
         accepted = commit_all(self.root, "accept existing skip")
-        write_tree(self.root, {os.path.join("notes", "todo.txt"): "later\n"})
+        write_tree(self.root, {posixpath.join("notes", "todo.txt"): "later\n"})
         head = commit_all(self.root, "unrelated notes")
         result = review_pull_request(self.root, accepted, head)
         self.assertEqual(result["status"], PASS, result.get("summary"))
@@ -539,7 +540,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
 
     def test_worker_subsystem_is_not_forced_through_controllers(self):
         write_tree(self.root, {
-            os.path.join("workers", "catalog_worker.py"): (
+            posixpath.join("workers", "catalog_worker.py"): (
                 "from repositories.catalog_repository import Repo\n\n\n"
                 "def run():\n"
                 "    return Repo().find()\n"
@@ -553,7 +554,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         from tests.test_pr_review import git
         git(self.root, ["add", "-A"])
         missing = commit_all(self.root, "drop baseline")
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, missing, head)
         # No saved baseline: the architecture is learned from the base branch.
@@ -572,7 +573,7 @@ class LayeredAppPullRequestTests(unittest.TestCase):
         from tests.test_pr_review import git
         git(self.root, ["add", "-A"])
         invalid = commit_all(self.root, "break baseline")
-        write_tree(self.root, {os.path.join("notes", "x.txt"): "x\n"})
+        write_tree(self.root, {posixpath.join("notes", "x.txt"): "x\n"})
         head = commit_all(self.root, "follow up")
         result = review_pull_request(self.root, invalid, head)
         self.assertEqual(result["status"], BASELINE_INVALID)

@@ -71,7 +71,9 @@ Run `adre` inside a project folder and it opens that project straight away. To a
 ```
 cd your-project
 adre init        # shows the architecture ADRE sees and adds the pull-request check
-git add .github/workflows/architecture.yml && git commit -m "Add ADRE" && git push
+git add .github/workflows/architecture.yml
+git commit -m "Add ADRE"
+git push
 ```
 
 That's all. Every pull request now gets a check that fails on new architecture drift and one comment explaining each finding and how to fix it.

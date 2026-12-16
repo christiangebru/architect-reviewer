@@ -16,6 +16,7 @@ The package version (`adre --version`) is separate from the analyzer version sho
 ### Windows
 - The install steps now make the `adre` command work in a new terminal; before, they never told Windows where to find it. The README also lists what to do for the usual errors.
 - `python -m adre` works as well as `adre`.
+- The "commit and push" command the web UI shows now runs in Windows PowerShell.
 - File paths are written with `/` on Windows too, so folders, renames and baselines match those from macOS, Linux and the GitHub check. If you saved a baseline on Windows with an earlier version, save it again with `adre baseline`.
 - File names and code with accents or symbols no longer break reading from Git, and **Reveal in File Manager** no longer reports an error after opening the folder.
 

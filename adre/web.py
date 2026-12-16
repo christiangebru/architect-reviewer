@@ -35,6 +35,7 @@ from adre.core.git_intelligence import run_git, run_git_command
 from adre.core.setup import WORKFLOW_REL_PATH, git_root, workflow_path, workflow_yaml, write_workflow
 from adre.core.pr_comment import TITLES as FINDING_TITLES, fix_hint
 from adre.graph_view import build_graph_view
+from adre.paths import posix_path
 from adre.snippets import changed_lines, highlight_line, language_for
 from adre.core.pr_review import review_pull_request
 from adre.core.review import review_working_tree
@@ -2942,8 +2943,10 @@ def ci_snippet(project_path):
 
 
 def ci_commit_command(project_path, ci_file):
-    relative = os.path.relpath(ci_file, os.path.realpath(project_path))
-    return 'git add {0} && git commit -m "Add ADRE architecture check" && git push'.format(relative)
+    relative = posix_path(os.path.relpath(ci_file, os.path.realpath(project_path)))
+    commands = ["git add {0}".format(relative), 'git commit -m "Add ADRE architecture check"', "git push"]
+    # Windows PowerShell 5 does not know "&&"; pasted lines run one by one.
+    return ("\n" if os.name == "nt" else " && ").join(commands)
 
 
 def add_workflow(path):

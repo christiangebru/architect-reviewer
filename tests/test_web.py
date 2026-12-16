@@ -418,7 +418,8 @@ class OnboardingTests(WebTestCase):
         body = self.dashboard()
         # Written but not pushed yet: the checklist says how to commit it.
         self.assertFalse(self.step_done(body, "ci_push"))
-        self.assertIn("git add .github/workflows/architecture.yml &amp;&amp; git commit", body)
+        then = "\n" if os.name == "nt" else " &amp;&amp; "
+        self.assertIn("git add .github/workflows/architecture.yml" + then + "git commit", body)
         commit_all(self.root, "ci")
         self.assertNotIn("data-onboarding", self.dashboard())
 

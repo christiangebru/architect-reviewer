@@ -3,6 +3,7 @@ accepted exceptions in .adre/accepted.json."""
 import io
 import json
 import os
+import posixpath
 import shutil
 import tempfile
 import unittest
@@ -32,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRATCH = os.path.join(ROOT, ".test-scratch")
 
 ADMIN_SKIP = {
-    os.path.join("controllers", "admin_controller.py"): (
+    posixpath.join("controllers", "admin_controller.py"): (
         "from repositories.user_repository import UserRepository\n\n\n"
         "def admin_users():\n"
         "    return UserRepository().find()\n"
@@ -41,7 +42,7 @@ ADMIN_SKIP = {
 
 
 def accepted_file(entries):
-    return {os.path.join(".adre", "accepted.json"): json.dumps({"accepted": entries}, indent=2)}
+    return {posixpath.join(".adre", "accepted.json"): json.dumps({"accepted": entries}, indent=2)}
 
 
 class FolderRoleTests(unittest.TestCase):
@@ -80,9 +81,9 @@ class PersistenceImportTests(unittest.TestCase):
             files = dict(CLEAN_LAYERED)
             # A project's own pg.py: `from . import pg` and, from the root,
             # `import pg` both load it instead of the PostgreSQL driver.
-            files[os.path.join("controllers", "pg.py")] = "VALUE = 1\n"
+            files[posixpath.join("controllers", "pg.py")] = "VALUE = 1\n"
             files["pg.py"] = "VALUE = 2\n"
-            files[os.path.join("controllers", "user_controller.py")] = (
+            files[posixpath.join("controllers", "user_controller.py")] = (
                 "from . import pg\nfrom services.user_service import get_user\n\n\n"
                 "def get_user_http():\n    return get_user()\n"
             )
@@ -218,7 +219,7 @@ class AcceptedPullRequestTests(unittest.TestCase):
     def commit(self, files, message):
         write_tree(self.root, files)
         git(self.root, ["add", "-A"])
-        git(self.root, ["add", "-f", os.path.join(".adre", "accepted.json")])
+        git(self.root, ["add", "-f", posixpath.join(".adre", "accepted.json")])
         return commit_all(self.root, message)
 
     def test_crossing_accepted_in_same_pr_passes_and_is_listed(self):
@@ -253,7 +254,7 @@ class AcceptedPullRequestTests(unittest.TestCase):
 
     def test_invalid_accepted_file_is_an_error(self):
         files = dict(ADMIN_SKIP)
-        files[os.path.join(".adre", "accepted.json")] = json.dumps({"accepted": [{"from": "x"}]})
+        files[posixpath.join(".adre", "accepted.json")] = json.dumps({"accepted": [{"from": "x"}]})
         head = self.commit(files, "broken accepted file")
         result = review_pull_request(self.root, self.base, head)
         self.assertEqual(result["status"], ERROR)
